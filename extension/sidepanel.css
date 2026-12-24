@@ -1174,3 +1174,26 @@ textarea::placeholder {
 .queue-title {
   flex: 1 1 100%;
 }
+
+.finding-dismissed .finding-body {
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finding-dismissed .finding-body > p:first-child {
+  display: inline;
+}
+
+.finding-dismissed .finding-body > :is(p:not(:first-child), pre, ul, ol, blockquote, table) {
+  display: none;
+}
+
+.finding-dismissed .finding-body :is(strong, code, a) {
+  color: inherit;
+}
+
+.finding-dismissed .finding-actions .link:not(.finding-dismiss) {
+  display: none;
+}

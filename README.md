@@ -190,7 +190,7 @@ Each finding of a review has its own links:
 - **Post to PR:** asks the agent to post only that finding, inline on its line when the line is in the diff, otherwise as a general comment. A posted finding shows **Post again**.
 
 - **Fix** (your own pull request) or **Copy fix prompt** (someone else's): see "Fixing your own pull request".
-- **Dismiss:** remembers the finding for this repository in the browser (the last 30), and later reviews are told not to repeat it. The agent menu shows how many are kept and has **Forget them**.
+- **Dismiss:** folds the finding into one grey line with **Restore**, and remembers it for this repository in the browser (the last 30), so later reviews are told not to repeat it. The agent menu shows how many are kept and has **Forget them**.
 
 **Write the description** on the start screen of a pull request drafts a title and a description from the diff and commits, following the repository's template. On your own pull request **Update the pull request** then sets them with `gh pr edit`.
 

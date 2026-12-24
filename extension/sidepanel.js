@@ -440,16 +440,20 @@ function findingActions(entry, index, item, number) {
     setTimeout(() => (fixPrompt.textContent = 'Copy fix prompt'), COPIED_MS)
   })
   const kept = source.slice(0, MAX_DISMISSED_CHARS)
-  const dismissed = view.dismissed.includes(kept)
-  const dismiss = element('button', 'link finding-dismiss', dismissed ? 'Dismissed' : 'Dismiss')
+  const dismiss = element('button', 'link finding-dismiss')
   dismiss.type = 'button'
-  dismiss.disabled = dismissed
-  dismiss.title = 'Later reviews of this repository will not repeat this finding'
+  dismiss.title = 'Later reviews of this repository will not repeat a dismissed finding'
+  const show = dismissed => {
+    item.classList.toggle('finding-dismissed', dismissed)
+    dismiss.textContent = dismissed ? 'Restore' : 'Dismiss'
+  }
+  show(view.dismissed.includes(kept))
   dismiss.addEventListener('click', async () => {
-    view.dismissed = [...view.dismissed.filter(text => text !== kept), kept].slice(-MAX_DISMISSED)
+    const others = view.dismissed.filter(text => text !== kept)
+    const dismissed = others.length === view.dismissed.length
+    view.dismissed = dismissed ? [...others, kept].slice(-MAX_DISMISSED) : others
     await chrome.storage.local.set({ [dismissedStorageKey(view.pr.repo)]: view.dismissed })
-    dismiss.textContent = 'Dismissed'
-    dismiss.disabled = true
+    show(dismissed)
   })
   row.append(copy, post, fix, fixPrompt, dismiss)
   return row
@@ -528,7 +532,9 @@ function renderAnswer(entry, index) {
   decorateFileLinks(container)
   if (!FINDING_MODES.includes(entry.mode)) return container
   container.querySelectorAll(':scope > ol > li[data-lines]').forEach((item, position) => {
-    item.append(findingActions(entry, index, item, position + 1))
+    const body = element('div', 'finding-body')
+    body.append(...item.childNodes)
+    item.append(body, findingActions(entry, index, item, position + 1))
   })
   return container
 }
