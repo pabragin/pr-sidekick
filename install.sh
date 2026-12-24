@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 HOST_NAME="com.pr_sidekick.host"
-STORE_EXTENSION_ID=""
-STORE_URL=""
+STORE_EXTENSION_ID="ooccifdelokainnojdbhkmpnfpnnefjp"
+STORE_URL="https://chromewebstore.google.com/detail/ooccifdelokainnojdbhkmpnfpnnefjp"
 MANIFEST="$ROOT/extension/manifest.json"
 
 if [ "$(uname)" = "Darwin" ]; then
