@@ -1,14 +1,60 @@
+<p align="center"><img src="extension/icons/icon128.png" width="96" alt="PR Sidekick icon"></p>
+
 # PR Sidekick
 
-> **TL;DR:** a button on a GitHub pull request page opens a Chrome side panel where your local coding agent (Claude Code or Codex) reviews the PR inside the matching project folder, with that project's `CLAUDE.md`, memory and instructions. The agent has the same tools and permissions as in your terminal, and after the review the panel offers buttons to approve, post the findings or request changes. One review of a small PR in a large project takes a few minutes.
+**The reviewer who has actually read your codebase.** One click on a GitHub pull request, and your own local Claude Code or Codex reviews it from inside your clone, by your repository's rules, then approves or posts the findings for you.
+
+![Three steps: open a pull request, watch the passes, approve or post findings](docs/hero.png)
+
+> **TL;DR**
+> - **Goal:** review a PR without leaving GitHub and without explaining your project to anyone.
+> - **How:** a Chrome side panel talks to a small local host that runs your agent headless in the matching clone.
+> - **Numbers:** 3 install steps, 1 click per review, a few minutes for a small PR in a large project.
+
+## Why you might like it
+
+- **It knows the code around the diff.** The agent works in your local clone, so it can check who calls the changed method instead of guessing from the page.
+- **It follows your rules.** `CLAUDE.md`, `AGENTS.md`, review instructions and project memory are picked up the same way as in your terminal.
+- **It shows its work.** Named passes (Correctness, Security review, Tests and conventions) tick off like checks, with a timer.
+- **It acts when you say so.** Approve, Post findings, Request changes or Draft review first: one button each.
+- **It is not married to one vendor.** Claude Code and Codex both work, and when one hits its limit you continue with the other.
+- **Nothing new to sign up for.** Your agents, your subscriptions, your machine. No server, no API key, no open port.
 
 ## Install
 
-1. Run `./install.sh`. It registers the native host for Chrome and writes `host/config.json`. Pass folders to scan as arguments to override the defaults: `./install.sh ~/Documents ~/code`.
-2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the `extension/` folder.
-3. Open a pull request on GitHub and click **Review with Sidekick**.
+**You need:** macOS, Google Chrome, [GitHub CLI](https://cli.github.com) signed in (`gh auth status`), and Claude Code or Codex.
+
+1. Clone the repository and run the installer:
+
+   ```bash
+   git clone https://github.com/pabragin/pr-sidekick.git
+   cd pr-sidekick
+   ./install.sh
+   ```
+
+   It registers the local host for Chrome and writes `host/config.json`. To scan other folders for your clones, pass them: `./install.sh ~/Documents ~/code`.
+
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
+
+   ![Chrome extensions page with Developer mode on and the Load unpacked button](docs/install-load-unpacked.png)
+
+3. Open any pull request on GitHub and click **Review with Sidekick** in the bottom right corner.
+
+   ![The Review with Sidekick button on a pull request page](docs/button.png)
 
 To remove it, run `./uninstall.sh` and delete the extension on `chrome://extensions`.
+
+### Or let your agent install it
+
+Paste this into Claude Code or Codex:
+
+```text
+Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
+1. Clone it into the folder where I keep my projects.
+2. Run ./install.sh and pass the folders that hold my git clones.
+3. Check that `gh auth status` succeeds and that the installer printed the native host path.
+4. Tell me the exact extension/ folder to select in chrome://extensions > Load unpacked. Do not try to click through Chrome yourself.
+```
 
 ## How it works
 
@@ -100,3 +146,7 @@ Anything else is asked in the composer in plain words.
 - The panel session does not see conversations from a terminal session.
 - The agent reads untouched code from the working tree as it is, which may be on another branch.
 - The time line under an answer shows duration only; for Claude Code its tooltip gives the cost estimate at API prices.
+
+## License
+
+MIT with the Commons Clause condition: you may use, copy and modify PR Sidekick, but you may not sell it or a product or service whose value comes substantially from it. See `LICENSE`. The libraries in `extension/vendor/` keep their own licenses.
