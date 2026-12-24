@@ -39,11 +39,17 @@ function loadBackground(local = {}) {
   const injected = []
   const connectNative = () => {
     const handlers = []
+    const closers = []
     const port = {
       posted: [],
       disconnected: false,
       onMessage: { addListener: handler => handlers.push(handler) },
-      onDisconnect: { addListener() {} },
+      onDisconnect: { addListener: closer => closers.push(closer) },
+      fail: reason => {
+        chrome.runtime.lastError = { message: reason }
+        closers.forEach(closer => closer())
+        chrome.runtime.lastError = null
+      },
       postMessage: message => port.posted.push(clone(message)),
       disconnect: () => (port.disconnected = true),
       emit: message => handlers.forEach(handler => handler({ ...message, id: port.posted[0].id })),

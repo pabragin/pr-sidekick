@@ -31,7 +31,13 @@
 
 **You need:** macOS or Linux, a Chromium browser (Chrome, Edge, Brave or Chromium), [GitHub CLI](https://cli.github.com) signed in (`gh auth status`), and at least one of Claude Code, Codex or the Cursor CLI.
 
-1. Clone the repository and run the installer:
+1. Install the local host with one command:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/pabragin/pr-sidekick/main/setup.sh | bash
+   ```
+
+   It puts the repository into `~/.pr-sidekick/app` and runs the installer; run it again to update. Or do the same by hand:
 
    ```bash
    git clone https://github.com/pabragin/pr-sidekick.git
@@ -41,7 +47,7 @@
 
    It registers the local host for every supported browser it finds and writes `host/config.json`. It looks for your clones in the usual project folders of your home folder (`Documents`, `code`, `src`, `dev`, `Developer`, `projects`, `work`, `workspace`, `repos`, `git`, `github`, `go/src`, in either letter case). To name other folders, pass them: `./install.sh ~/Documents /srv/code`.
 
-2. Open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
+2. Open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder (`~/.pr-sidekick/app/extension` after the one-command install).
 
    ![Chrome extensions page with Developer mode on and the Load unpacked button](docs/install-load-unpacked.png)
 

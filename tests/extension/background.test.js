@@ -142,6 +142,21 @@ test('with no clone the panel can point to a folder', async () => {
   assert.equal(runMessage(port).path, '/code/repo')
 })
 
+test('the panel learns whether the local host is ready, outdated or missing', async () => {
+  const background = loadBackground()
+  await background.send({ type: 'panel-opened' })
+  await background.emit(background.ports[0], { type: 'engines', host_version: 1, engines: ENGINES })
+  assert.deepEqual(background.data.local.host, { state: 'ready' })
+  assert.equal(background.data.local.engines.length, 2)
+  await background.send({ type: 'check-engines' })
+  await background.emit(background.ports[1], { type: 'engines', engines: ENGINES })
+  assert.deepEqual(background.data.local.host, { state: 'outdated' })
+  await background.send({ type: 'check-engines' })
+  background.ports[2].fail('Specified native messaging host not found.')
+  await background.settle()
+  assert.deepEqual(background.data.local.host, { state: 'missing', reason: 'Specified native messaging host not found.' })
+})
+
 test('a usage limit ends the run with a card that can repeat the request', async () => {
   const background = loadBackground({ engines: ENGINES })
   const port = await startReview(background)

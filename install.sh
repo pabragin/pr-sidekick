@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 HOST_NAME="com.pr_sidekick.host"
+STORE_EXTENSION_ID=""
+STORE_URL=""
 MANIFEST="$ROOT/extension/manifest.json"
 
 if [ "$(uname)" = "Darwin" ]; then
@@ -100,11 +102,11 @@ for browser in "${BROWSER_DIRS[@]}"; do
   HOSTS_DIR="$SUPPORT_DIR/$browser/NativeMessagingHosts"
   mkdir -p "$HOSTS_DIR"
   INSTALLED+=("$HOSTS_DIR/$HOST_NAME.json")
-  "$PYTHON" - "$HOSTS_DIR/$HOST_NAME.json" "$HOST_NAME" "$ROOT/host/run-host.sh" "$EXTENSION_ID" <<'PY'
+  "$PYTHON" - "$HOSTS_DIR/$HOST_NAME.json" "$HOST_NAME" "$ROOT/host/run-host.sh" "$EXTENSION_ID" $STORE_EXTENSION_ID <<'PY'
 import json
 import sys
 
-manifest_path, name, host_path, extension_id = sys.argv[1:]
+manifest_path, name, host_path, *extension_ids = sys.argv[1:]
 with open(manifest_path, "w") as manifest_file:
     json.dump(
         {
@@ -112,7 +114,7 @@ with open(manifest_path, "w") as manifest_file:
             "description": "Runs local coding agents for PR Sidekick",
             "path": host_path,
             "type": "stdio",
-            "allowed_origins": [f"chrome-extension://{extension_id}/"],
+            "allowed_origins": [f"chrome-extension://{extension_id}/" for extension_id in extension_ids],
         },
         manifest_file,
         indent=2,
@@ -126,5 +128,12 @@ printf 'Native host:  %s\n' "${INSTALLED[@]}"
 echo "Agents:       ${CLAUDE:+claude }${CODEX:+codex }${CURSOR:+cursor}"
 echo "Scan roots:   ${ROOTS[*]:-(none, the home folder is searched)}"
 echo
-echo "Next: open chrome://extensions (edge://extensions, brave://extensions), enable Developer mode, click Load unpacked and select:"
-echo "  $ROOT/extension"
+if [ -n "$STORE_URL" ]; then
+  echo "Next: add the extension from the Chrome Web Store, if you have not yet:"
+  echo "  $STORE_URL"
+  echo "Or load it unpacked from $ROOT/extension (chrome://extensions, Developer mode, Load unpacked)."
+else
+  echo "Next: open chrome://extensions (edge://extensions, brave://extensions), enable Developer mode, click Load unpacked and select:"
+  echo "  $ROOT/extension"
+fi
+echo "Then restart the browser once, so that it sees the local host."

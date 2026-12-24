@@ -1,6 +1,6 @@
 importScripts('shared.js')
 
-const INSTALL_HINT = 'Run install.sh from the pr-sidekick folder and reload the extension.'
+const INSTALL_HINT = `Run this in a terminal, restart the browser and try again:\n${SETUP_COMMAND}`
 const MAX_PARALLEL_RUNS = 3
 const MAX_HISTORY_TURNS = 6
 const MAX_HISTORY_ANSWER_CHARS = 12000
@@ -276,19 +276,32 @@ function trackTab(tabId, url) {
   })
 }
 
-function askHost(request, answerType, onAnswer) {
+function askHost(request, answerType, onAnswer, onFailure) {
   const lookup = chrome.runtime.connectNative(HOST_NAME)
+  let answered = false
   lookup.onMessage.addListener(message => {
     if (message.type !== answerType) return
+    answered = true
     onAnswer(message)
     lookup.disconnect()
   })
-  lookup.onDisconnect.addListener(() => void chrome.runtime.lastError)
+  lookup.onDisconnect.addListener(() => {
+    const reason = chrome.runtime.lastError ? chrome.runtime.lastError.message : ''
+    if (!answered && onFailure) onFailure(reason)
+  })
   lookup.postMessage(request)
 }
 
 function refreshEngines(refresh) {
-  askHost({ type: 'engines', refresh }, 'engines', message => chrome.storage.local.set({ engines: message.engines, enginesCheckedAt: Date.now() }))
+  askHost(
+    { type: 'engines', refresh },
+    'engines',
+    message => {
+      const state = (message.host_version || 0) >= REQUIRED_HOST_VERSION ? HOST_READY : HOST_OUTDATED
+      chrome.storage.local.set({ engines: message.engines, enginesCheckedAt: Date.now(), host: { state } })
+    },
+    reason => chrome.storage.local.set({ enginesCheckedAt: Date.now(), host: { state: HOST_MISSING, reason } }),
+  )
 }
 
 async function checkHead(url) {

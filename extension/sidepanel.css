@@ -1112,3 +1112,25 @@ textarea::placeholder {
 .link-form input:focus {
   border-color: var(--accent);
 }
+
+#setup {
+  width: 100%;
+  margin-top: 16px;
+  text-align: left;
+  white-space: normal;
+}
+
+#setup code {
+  display: block;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--canvas-inset);
+  font: 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+#setup .choices {
+  flex-direction: row;
+}

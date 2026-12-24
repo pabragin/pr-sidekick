@@ -68,6 +68,16 @@ const PAGE_STARTER = {
   label: 'Explain this page',
   prompt: 'Explain what I am looking at on this page: what this code or folder is for, how it is used by the rest of the repository, and what is worth knowing before changing it.',
 }
+const SETUP_TEXTS = {
+  missing: {
+    title: 'One more step: the local host',
+    text: 'PR Sidekick runs your own coding agent on this computer, so it needs a small local program. Run this in a terminal, restart the browser, and press Check again. You need git, Python 3 and the GitHub CLI.',
+  },
+  outdated: {
+    title: 'Update the local host',
+    text: 'The local program is older than this extension. Run this in a terminal and press Check again.',
+  },
+}
 const LOCAL_NOTE = 'Runs in your local clone, with the project instructions and memory.'
 const EMPTY_TEXTS = {
   pr: {
@@ -112,6 +122,12 @@ const elements = {
   actionsNote: document.getElementById('actions-note'),
   send: document.getElementById('send-button'),
   footnote: document.getElementById('footnote'),
+  setup: document.getElementById('setup'),
+  setupTitle: document.getElementById('setup-title'),
+  setupText: document.getElementById('setup-text'),
+  setupCommand: document.getElementById('setup-command'),
+  setupCopy: document.getElementById('setup-copy'),
+  setupCheck: document.getElementById('setup-check'),
 }
 
 const view = {
@@ -124,6 +140,7 @@ const view = {
   lastModels: {},
   recent: {},
   options: {},
+  host: null,
   pageText: '',
   dismissedAnchor: null,
   pendingReveal: null,
@@ -505,6 +522,19 @@ function renderEmpty() {
   elements.review.textContent = pageKind() === PULL_REQUEST ? `Review ${view.pr.label}` : ''
 }
 
+function needsSetup() {
+  return Boolean(view.host && view.host.state !== HOST_READY)
+}
+
+function renderSetup() {
+  elements.setup.hidden = !needsSetup()
+  if (!needsSetup()) return
+  const texts = SETUP_TEXTS[view.host.state] || SETUP_TEXTS[HOST_MISSING]
+  elements.setupTitle.textContent = texts.title
+  elements.setupText.textContent = texts.text
+  elements.setupCommand.textContent = SETUP_COMMAND
+}
+
 function isStale() {
   const { chat } = view
   return Boolean(chat && chat.reviewHead && chat.latestHead && chat.latestHead !== chat.reviewHead)
@@ -552,8 +582,8 @@ function syncControls() {
   elements.actionsNote.textContent = `${engine.label} runs read-only here. Pick another agent to post or fix; it gets this conversation as context.`
   elements.newReview.hidden = !hasEntries() || running
   elements.newReview.textContent = pageKind() === PULL_REQUEST ? 'New review' : 'New chat'
-  elements.review.hidden = pageKind() !== PULL_REQUEST
-  elements.starters.hidden = !view.pr
+  elements.review.hidden = pageKind() !== PULL_REQUEST || needsSetup()
+  elements.starters.hidden = !view.pr || needsSetup()
   for (const button of elements.starters.querySelectorAll('[data-kind]')) button.hidden = button.dataset.kind !== pageKind()
 }
 
@@ -566,6 +596,7 @@ function render() {
   const readOnly = view.chat && view.chat.access === READ_ACCESS ? ' · read-only' : ''
   const place = (view.options.worktree ? ' · isolated worktree' : '') + readOnly
   elements.footnote.textContent = folder ? `Runs locally in ${folder}${place}` : `Runs locally with your own coding agent${place}`
+  renderSetup()
   renderStale()
   renderChips()
   refreshAnchors()
@@ -701,6 +732,15 @@ function addAction(container, label, variant, request, posts, kind) {
 elements.review.addEventListener('click', () => start({ mode: 'review' }))
 elements.newReview.addEventListener('click', startOver)
 elements.staleReview.addEventListener('click', () => start({ mode: 'update', since: view.chat.reviewHead }))
+elements.setupCopy.addEventListener('click', async () => {
+  await navigator.clipboard.writeText(SETUP_COMMAND)
+  elements.setupCopy.textContent = 'Copied'
+  setTimeout(() => (elements.setupCopy.textContent = 'Copy the command'), COPIED_MS)
+})
+elements.setupCheck.addEventListener('click', () => {
+  elements.setupCheck.textContent = 'Checking…'
+  recheckEngines()
+})
 elements.send.addEventListener('click', submitInput)
 elements.input.addEventListener('input', () => {
   resizeInput()
@@ -756,6 +796,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
       renderPicker()
       syncControls()
     } else if (changes.enginesCheckedAt) renderPicker()
+    if (changes.host) {
+      view.host = changes.host.newValue || null
+      elements.setupCheck.textContent = 'Check again'
+      render()
+    }
     return
   }
   const chatChange = view.pr && changes[chatStorageKey(view.pr.key)]
@@ -767,7 +812,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 })
 
 async function initialize() {
-  const local = await chrome.storage.local.get(['engines', 'selection', 'lastModels', 'recent', 'options'])
+  const local = await chrome.storage.local.get(['engines', 'selection', 'lastModels', 'recent', 'options', 'host'])
+  view.host = local.host || null
   view.engines = local.engines || FALLBACK_ENGINES
   view.selection = local.selection || DEFAULT_SELECTION
   view.lastModels = local.lastModels || {}

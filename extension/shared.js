@@ -1,4 +1,9 @@
 const HOST_NAME = 'com.pr_sidekick.host'
+const REQUIRED_HOST_VERSION = 1
+const SETUP_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/pabragin/pr-sidekick/main/setup.sh | bash'
+const HOST_READY = 'ready'
+const HOST_MISSING = 'missing'
+const HOST_OUTDATED = 'outdated'
 const PAGE_URL_PATTERN = /^https:\/\/github\.com\/([^/?#]+)\/([^/?#]+)(?:\/(pull|issues)\/(\d+))?/
 const PULL_REQUEST = 'pr'
 const ISSUE = 'issue'

@@ -44,6 +44,7 @@ from prompts import FULL_ACCESS, READ_ONLY
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+HOST_VERSION = 1
 MAX_CHUNK_CHARS = 200_000
 STDERR_TAIL_CHARS = 2_000
 MS_PER_SECOND = 1000
@@ -163,7 +164,8 @@ def handle_engines(config, message):
         thread.start()
     for thread in threads:
         thread.join()
-    send({"type": "engines", "id": message.get("id"), "engines": [described[engine_id] for engine_id in ENGINES if engine_id in described]})
+    engines = [described[engine_id] for engine_id in ENGINES if engine_id in described]
+    send({"type": "engines", "id": message.get("id"), "host_version": HOST_VERSION, "engines": engines})
 
 
 def repos_message(config, repo, refresh=False):
