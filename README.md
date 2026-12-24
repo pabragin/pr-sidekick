@@ -161,6 +161,14 @@ The panel also works outside pull requests, in the same local clone:
 - **Selected text:** text selected anywhere on the PR page is attached to the next question the same way.
 - **File links:** every `path:line` or `path:line-line` in an answer is a link, in code style or in plain text. A file changed in the PR is shown short, as its name and line on a blue background (the full path is in the tooltip); a file outside the PR keeps its path, is grey with a dashed border and an arrow, and opens in a new tab. A shortened path is matched to the full one. For a changed file the link switches the PR tab to Files changed, scrolls to the line and marks it for a few seconds. On the way it expands a collapsed file, loads a large diff, expands hidden lines when the line is outside the shown hunks, and opens collapsed comment threads on the line. Any other file opens at the PR head commit in a new tab.
 
+## Videos and pictures
+
+When an answer names a video or a picture, the panel offers it under that line and shows it on a click:
+
+- **Local files:** an absolute path that ends in `.mp4`, `.webm`, `.mov`, `.png`, `.jpg`, `.gif` or `.webp`, for example a recording the agent made while checking the change in a browser. The host reads the file (at most 64 MB, media types only) and the panel plays it; nothing is uploaded.
+- **GitHub attachments:** a `https://github.com/user-attachments/assets/…` link, the form GitHub uses for videos and screenshots dropped into a comment. The panel loads it from GitHub with your browser's sign-in.
+- **Everything else:** other addresses stay plain links, and pictures in the agent's Markdown stay off.
+
 ## Progress display
 
 - **Stages:** a review runs in named passes (for example Reading the change, Correctness, Security review, Tests and conventions, Writing the report). Each pass is a collapsed group of steps; a security pass is always included.

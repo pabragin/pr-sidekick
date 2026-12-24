@@ -12,6 +12,8 @@ PR Sidekick has no server. The extension and its local host do not collect, stor
 | Your choice of agent, model and options, the folder of each repository, and the findings you dismissed | Kept in the browser's local extension storage; dismissed findings are sent to the local host with the next review of that repository |
 | The conversation of each page | Kept in the browser's session storage; it is deleted when the page is left and when the browser closes |
 
+When you click **Show** under a video or picture named in an answer, the local host reads that file from your disk for the panel, or the panel loads that attachment from GitHub. Nothing is loaded before the click.
+
 ## Where your data goes after that
 
 The local host starts the coding agent that you installed yourself: Claude Code, Codex or the Cursor CLI. That agent talks to its own provider under your own account and that provider's terms, exactly as when you run it in a terminal. The host also runs `git` and the GitHub CLI (`gh`) under your own GitHub login.

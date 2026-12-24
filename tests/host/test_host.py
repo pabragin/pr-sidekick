@@ -1,3 +1,4 @@
+import base64
 import os
 import sys
 import unittest
@@ -121,6 +122,46 @@ class TextStreamTest(unittest.TestCase):
         stream.feed("\n\n")
         stream.close()
         self.assertEqual(self.sent, [])
+
+
+class MediaTest(unittest.TestCase):
+    def setUp(self):
+        self.root = support.temporary_directory(self)
+        self.sent = []
+        patcher = mock.patch.object(host, "send", side_effect=self.sent.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write(self, name, data):
+        path = os.path.join(self.root, name)
+        with open(path, "wb") as file:
+            file.write(data)
+        return path
+
+    def test_a_video_is_sent_in_chunks(self):
+        data = bytes(range(256)) * 10
+        path = self.write("check.MP4", data)
+        with mock.patch.object(host, "MEDIA_CHUNK_BYTES", 1000):
+            host.handle_media({}, {"id": "m1", "path": path})
+        chunks = [message for message in self.sent if message["type"] == "media-chunk"]
+        self.assertEqual(len(chunks), 3)
+        self.assertEqual(b"".join(base64.b64decode(chunk["data"]) for chunk in chunks), data)
+        self.assertEqual(self.sent[-1], {"type": "media-end", "id": "m1", "mime": "video/mp4", "size": len(data)})
+
+    def test_other_files_are_refused(self):
+        secret = self.write("id_rsa", b"key")
+        link = os.path.join(self.root, "shot.png")
+        os.symlink(secret, link)
+        for path in (secret, link, os.path.join(self.root, "missing.png"), self.root):
+            host.handle_media({}, {"path": path})
+            self.assertEqual(self.sent[-1]["type"], "media-error")
+        self.assertFalse([message for message in self.sent if message["type"] == "media-chunk"])
+
+    def test_a_large_file_is_refused(self):
+        path = self.write("long.webm", b"x" * 50)
+        with mock.patch.object(host, "MAX_MEDIA_BYTES", 10):
+            host.handle_media({}, {"path": path})
+        self.assertEqual(self.sent[-1]["type"], "media-error")
 
 
 class UpdateTest(unittest.TestCase):

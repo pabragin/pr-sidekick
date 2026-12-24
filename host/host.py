@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import base64
 import json
 import os
 import re
@@ -57,6 +58,18 @@ KILL_GRACE_SECONDS = 3
 MAX_HISTORY_ENTRIES = 20
 MAX_PATH_CHARS = 1000
 MODES = ("review", "ask", "update", "ci", "fix", "threads")
+MEDIA_TYPES = {
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+MAX_MEDIA_BYTES = 64 * 1024 * 1024
+MEDIA_CHUNK_BYTES = 512 * 1024
 MAX_DISMISSED = 30
 MAX_DISMISSED_CHARS = 500
 NO_THREADS_TEXT = "There are no unresolved review threads on this pull request."
@@ -207,6 +220,24 @@ def handle_ownership(config, message):
         details = pull_request_details(environment, repo, pr, fields="author,headRefName,isCrossRepository")
         change = describe_change(environment, details, None, None, [])
     send({"type": "ownership", "id": message.get("id"), "own": bool(change.get("own")), "fixable": bool(change.get("fixable"))})
+
+
+def handle_media(config, message):
+    request_id = message.get("id")
+    path = os.path.realpath(os.path.expanduser(str(message.get("path") or "")))
+    mime = MEDIA_TYPES.get(os.path.splitext(path)[1].lower())
+    try:
+        if not mime or not os.path.isfile(path):
+            raise ValueError("This is not a picture or video file on this computer")
+        size = os.path.getsize(path)
+        if size > MAX_MEDIA_BYTES:
+            raise ValueError(f"The file is larger than {MAX_MEDIA_BYTES // (1024 * 1024)} MB")
+        with open(path, "rb") as media:
+            while chunk := media.read(MEDIA_CHUNK_BYTES):
+                send({"type": "media-chunk", "id": request_id, "data": base64.b64encode(chunk).decode("ascii")})
+        send({"type": "media-end", "id": request_id, "mime": mime, "size": size})
+    except (ValueError, OSError) as error:
+        send({"type": "media-error", "id": request_id, "message": str(error)})
 
 
 def handle_queue(config, message):
@@ -647,6 +678,7 @@ HANDLERS = {
     "link": handle_link,
     "update": handle_update,
     "queue": handle_queue,
+    "media": handle_media,
     "ownership": handle_ownership,
     "locate": handle_locate,
     "run": handle_run,

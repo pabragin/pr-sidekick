@@ -12,6 +12,10 @@ const REVIEW_WORDING =
 const SUGGESTION_WORDING =
   'When the fix for an inline finding is a small replacement you are sure of, add a GitHub suggestion block (```suggestion) with the exact new lines: attach that comment to exactly the lines it replaces and keep their indentation.'
 const QUEUE_TTL_MS = 5 * 60 * 1000
+const MEDIA_PATTERN =
+  /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}|https:\/\/(?:private-)?user-images\.githubusercontent\.com\/[\w./%-]+|(?:~|\/)[^\s`'"<>()|]*\.(?:mp4|webm|mov|png|jpe?g|gif|webp)(?![\w.])/gi
+const MEDIA_BLOCKS = 'p, li, td, th, h1, h2, h3, h4, h5, h6'
+const loadedMedia = new Map()
 const REVIEW_ACTIONS = [
   {
     label: 'Approve',
@@ -551,6 +555,94 @@ function shortPath(files, file) {
   return shared && parts.length > 1 ? parts.slice(-2).join('/') : name
 }
 
+function mediaLabel(source) {
+  if (source.startsWith('https://')) return 'Show the attachment'
+  return `Show ${source.split('/').pop()}`
+}
+
+function loadLocalMedia(path) {
+  return new Promise((resolve, reject) => {
+    const port = chrome.runtime.connectNative(HOST_NAME)
+    const chunks = []
+    let settled = false
+    port.onMessage.addListener(message => {
+      if (message.type === 'media-chunk') chunks.push(Uint8Array.from(atob(message.data), character => character.charCodeAt(0)))
+      else if (message.type === 'media-end') {
+        settled = true
+        resolve({ url: URL.createObjectURL(new Blob(chunks, { type: message.mime })), video: message.mime.startsWith('video/') })
+        port.disconnect()
+      } else if (message.type === 'media-error') {
+        settled = true
+        reject(new Error(message.message))
+        port.disconnect()
+      }
+    })
+    port.onDisconnect.addListener(() => settled || reject(new Error('The local host did not answer')))
+    port.postMessage({ type: 'media', path })
+  })
+}
+
+function mediaElement(media, source, onFailure) {
+  const shown = element(media.video ? 'video' : 'img', 'media')
+  if (media.video) {
+    shown.controls = true
+    shown.preload = 'metadata'
+  } else shown.alt = source
+  shown.addEventListener('error', onFailure)
+  shown.src = media.url
+  return shown
+}
+
+function showMedia(slot, source) {
+  const media = loadedMedia.get(source)
+  const retryAsPicture = () => {
+    if (!media.video || !media.remote) return slot.replaceChildren(element('span', 'callout-detail', 'This file could not be shown here.'))
+    loadedMedia.set(source, { ...media, video: false })
+    showMedia(slot, source)
+  }
+  slot.replaceChildren(mediaElement(media, source, retryAsPicture))
+}
+
+function mediaSlot(source) {
+  const slot = element('div', 'media-slot')
+  if (loadedMedia.has(source)) {
+    showMedia(slot, source)
+    return slot
+  }
+  const show = element('button', 'link', mediaLabel(source))
+  show.type = 'button'
+  show.addEventListener('click', async () => {
+    show.disabled = true
+    show.textContent = 'Loading…'
+    try {
+      loadedMedia.set(source, source.startsWith('https://') ? { url: source, video: true, remote: true } : await loadLocalMedia(source))
+      showMedia(slot, source)
+    } catch (error) {
+      slot.replaceChildren(element('span', 'callout-detail', error.message))
+    }
+  })
+  slot.append(show)
+  return slot
+}
+
+function decorateMedia(container) {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  const found = []
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    if (node.parentElement.closest('a, pre')) continue
+    for (const match of node.textContent.matchAll(MEDIA_PATTERN)) found.push([node.parentElement.closest(MEDIA_BLOCKS) || container, match[0]])
+  }
+  const seen = new Set()
+  for (const [block, source] of found) {
+    if (seen.has(source)) continue
+    seen.add(source)
+    const slot = mediaSlot(source)
+    if (block === container || block.matches('td, th, li')) block.append(slot)
+    else block.after(slot)
+  }
+}
+
 function decorateFileLinks(container) {
   const files = (view.chat && view.chat.files) || []
   for (const link of container.querySelectorAll('a.file-link')) {
@@ -572,6 +664,7 @@ function decorateFileLinks(container) {
 function renderAnswer(entry, index) {
   const container = renderMarkdown(entry.text)
   decorateFileLinks(container)
+  decorateMedia(container)
   if (!FINDING_MODES.includes(entry.mode)) return container
   container.querySelectorAll(':scope > ol > li[data-lines]').forEach((item, position) => {
     const body = element('div', 'finding-body')
