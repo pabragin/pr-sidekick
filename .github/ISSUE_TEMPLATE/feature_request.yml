@@ -1,0 +1,28 @@
+name: Feature request
+description: An idea for PR Sidekick
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: The situation in your review work where PR Sidekick does not help yet.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you imagine it working. A sketch or a screenshot of another tool is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today instead
+  - type: checkboxes
+    id: access
+    attributes:
+      label: Access
+      options:
+        - label: This would let the agent do something on my machine or on GitHub that it cannot do now

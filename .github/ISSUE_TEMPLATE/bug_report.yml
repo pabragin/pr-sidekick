@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as the README says
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a pull request
+        2. Click Review with Sidekick
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: page
+    attributes:
+      label: Page
+      options:
+        - Pull request
+        - Issue
+        - Code or another repository page
+        - Installation
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code
+        - Codex
+        - Cursor
+        - Not related to an agent
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: PR Sidekick version from chrome://extensions, the agent version, the browser and the operating system.
+      placeholder: PR Sidekick 0.3.0, Claude Code 2.1, Chrome 140, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Text of the error
+      description: The red card in the panel, or the error from chrome://extensions. Remove tokens, private paths and code you cannot share.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before sending
+      options:
+        - label: I reloaded the extension on chrome://extensions and the problem is still there
+          required: true
+        - label: This report has no tokens, passwords or private code in it
+          required: true

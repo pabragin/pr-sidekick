@@ -251,6 +251,10 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 - Without the isolated worktree the agent reads untouched code from the working tree as it is, which may be on another branch.
 - The time line under an answer shows duration only; for Claude Code its tooltip gives the cost estimate at API prices.
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, the code style and the checks to run.
+
 ## License
 
 MIT with the Commons Clause condition: you may use, copy and modify PR Sidekick, but you may not sell it or a product or service whose value comes substantially from it. See `LICENSE`. The libraries in `extension/vendor/` keep their own licenses.
