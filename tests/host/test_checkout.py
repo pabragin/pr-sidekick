@@ -132,5 +132,52 @@ class PullRequestRefsTest(unittest.TestCase):
             checkout.prepare_worktree(self.environment, self.clone, "octo/app", 3, None)
 
 
+class ReviewQueueTest(unittest.TestCase):
+    def test_drafts_and_foreign_links_are_left_out(self):
+        found = [
+            {"repository": {"nameWithOwner": "octo/app"}, "number": 3, "title": "T" * 500, "url": "https://github.com/octo/app/pull/3", "author": {"login": "ann"}, "isDraft": False},
+            {"repository": {"nameWithOwner": "octo/app"}, "number": 4, "title": "Draft", "url": "https://github.com/octo/app/pull/4", "author": {"login": "ann"}, "isDraft": True},
+            {"repository": {"nameWithOwner": "octo/app"}, "number": 5, "title": "Odd", "url": "https://example.com/x", "author": None, "isDraft": False},
+        ]
+        with mock.patch.object(checkout, "run_gh", return_value=mock.Mock(returncode=0, stdout=json.dumps(found))):
+            items = checkout.review_queue({})
+        self.assertEqual([(item["repo"], item["number"], item["author"]) for item in items], [("octo/app", 3, "ann")])
+        self.assertEqual(len(items[0]["title"]), checkout.MAX_QUEUE_TITLE_CHARS)
+
+    def test_a_failed_search_is_not_an_empty_queue(self):
+        with mock.patch.object(checkout, "run_gh", return_value=None):
+            self.assertIsNone(checkout.review_queue({}))
+
+
+class ReviewThreadsTest(unittest.TestCase):
+    def answer(self, nodes, returncode=0):
+        body = json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": nodes}}}}})
+        return mock.Mock(returncode=returncode, stdout=body)
+
+    def thread(self, **fields):
+        comments = [{"databaseId": 11, "author": {"login": "rev"}, "body": "Rename this"}, {"databaseId": 12, "author": None, "body": "x" * 9000}]
+        return {"isResolved": False, "isOutdated": False, "path": "a.py", "line": 5, "originalLine": 3, "comments": {"nodes": comments}, **fields}
+
+    def test_only_unresolved_threads_are_returned(self):
+        nodes = [self.thread(), self.thread(isResolved=True), self.thread(line=None, isOutdated=True), self.thread(comments={"nodes": []})]
+        with mock.patch.object(checkout, "run_gh", return_value=self.answer(nodes)) as run_gh:
+            threads = checkout.review_threads({}, "octo/app", 7)
+        self.assertEqual([(thread["line"], thread["outdated"], thread["comment_id"]) for thread in threads], [(5, False, 11), (3, True, 11)])
+        self.assertEqual(threads[0]["comments"][0], {"author": "rev", "body": "Rename this"})
+        self.assertEqual(threads[0]["comments"][1]["author"], "")
+        self.assertEqual(len(threads[0]["comments"][1]["body"]), checkout.MAX_THREAD_COMMENT_CHARS)
+        arguments = run_gh.call_args[0][1]
+        self.assertIn("owner=octo", arguments)
+        self.assertIn("number=7", arguments)
+
+    def test_a_failed_lookup_is_not_an_empty_list(self):
+        with mock.patch.object(checkout, "run_gh", return_value=None):
+            self.assertIsNone(checkout.review_threads({}, "octo/app", 7))
+        with mock.patch.object(checkout, "run_gh", return_value=self.answer([], returncode=1)):
+            self.assertIsNone(checkout.review_threads({}, "octo/app", 7))
+        with mock.patch.object(checkout, "run_gh", return_value=mock.Mock(returncode=0, stdout='{"data": {"repository": null}}')):
+            self.assertIsNone(checkout.review_threads({}, "octo/app", 7))
+
+
 if __name__ == "__main__":
     unittest.main()

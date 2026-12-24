@@ -9,6 +9,9 @@ const LINE_ANCHOR_PATTERN = /^#diff-([0-9a-f]{64})([LR])(\d+)(?:-[LR](\d+))?$/
 const DIFF_PAGE_PATTERN = /^(https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+\/(?:files|changes))(?:[?#]|$)/
 const REVIEW_WORDING =
   'Write it the way I would write it myself, in the language this repository uses for reviews, with no mention of AI or of this tool.'
+const SUGGESTION_WORDING =
+  'When the fix for an inline finding is a small replacement you are sure of, add a GitHub suggestion block (```suggestion) with the exact new lines: attach that comment to exactly the lines it replaces and keep their indentation.'
+const QUEUE_TTL_MS = 5 * 60 * 1000
 const REVIEW_ACTIONS = [
   {
     label: 'Approve',
@@ -18,12 +21,12 @@ const REVIEW_ACTIONS = [
   {
     label: 'Post findings',
     variant: '',
-    prompt: `Post your findings to this pull request on GitHub as one review of type comment: inline comments for the findings that have a file and line in the diff, the rest in the review body. ${REVIEW_WORDING} Then give me the link.`,
+    prompt: `Post your findings to this pull request on GitHub as one review of type comment: inline comments for the findings that have a file and line in the diff, the rest in the review body. ${SUGGESTION_WORDING} ${REVIEW_WORDING} Then give me the link.`,
   },
   {
     label: 'Request changes',
     variant: 'btn-danger',
-    prompt: `Post your findings to this pull request on GitHub as one review that requests changes: inline comments for the findings that have a file and line in the diff, the rest in the review body. ${REVIEW_WORDING} Then give me the link.`,
+    prompt: `Post your findings to this pull request on GitHub as one review that requests changes: inline comments for the findings that have a file and line in the diff, the rest in the review body. ${SUGGESTION_WORDING} ${REVIEW_WORDING} Then give me the link.`,
   },
   {
     label: 'Draft review first',
@@ -111,9 +114,19 @@ const FINDING_MODES = ['review', 'update']
 const COPIED_MS = 1500
 const OWN_PR_HIDDEN_ACTIONS = ['Approve', 'Request changes']
 const FIX_ALL_LABEL = 'Fix all findings'
+const THREADS_LABEL = 'Address review comments'
+const THREADS_REPLY_LABEL = 'Reply in the threads'
+const DESCRIPTION_LABEL = 'Write the description'
+const DESCRIPTION_PROMPT =
+  'Draft a title and a description for this pull request from its diff and its commits. Follow the pull request template and the style of this repository, write it the way I would write it myself, with no mention of AI or of this tool. Show me the title and the description exactly as they would appear. Do not change anything on GitHub yet.'
+const DESCRIPTION_UPDATE_LABEL = 'Update the pull request'
+const DESCRIPTION_UPDATE_PROMPT =
+  'Set the title and the description of this pull request on GitHub to the ones you drafted above, with `gh pr edit`. Change nothing else. Then give me the link.'
+const THREADS_REPLY_PROMPT =
+  'Post the replies you drafted above in their review threads on GitHub, one reply per thread, and nothing else. Use `gh api repos/OWNER/REPO/pulls/NUMBER/comments/ID/replies -f body=...` with the id of the first comment of the thread; list the review comments with `gh api repos/OWNER/REPO/pulls/NUMBER/comments` if you do not have the ids. Do not resolve the threads. Then give me the links.'
 const FIX_PROMPT_INTRO =
   'Fix this review finding. Make the smallest change that fixes it, keep the conventions of the repository, and add or update a test when there are tests for this code.'
-const FINDING_POST_PROMPT = `Post only this one finding to this pull request on GitHub as a single review comment: inline on its file and line when the line is in the diff, otherwise as a general comment on the pull request. Post nothing else. ${REVIEW_WORDING} Then give me the link.`
+const FINDING_POST_PROMPT = `Post only this one finding to this pull request on GitHub as a single review comment: inline on its file and line when the line is in the diff, otherwise as a general comment on the pull request. Post nothing else. ${SUGGESTION_WORDING} ${REVIEW_WORDING} Then give me the link.`
 const FALLBACK_ENGINES = [
   { id: 'claude', label: 'Claude', state: 'ready', available: true, fix: [], models: [{ id: 'default', label: 'Default' }] },
 ]
@@ -127,6 +140,8 @@ const elements = {
   emptyText: document.getElementById('empty-text'),
   review: document.getElementById('review-button'),
   starters: document.getElementById('starters'),
+  queue: document.getElementById('queue'),
+  queueList: document.getElementById('queue-list'),
   transcript: document.getElementById('transcript'),
   working: document.getElementById('working'),
   workingLabel: document.getElementById('working-label'),
@@ -161,6 +176,10 @@ const view = {
   recent: {},
   options: {},
   host: null,
+  dismissed: [],
+  queue: [],
+  queueAt: 0,
+  seenMark: '',
   platform: detectPlatform(),
   pageText: '',
   dismissedAnchor: null,
@@ -420,8 +439,63 @@ function findingActions(entry, index, item, number) {
     fixPrompt.textContent = 'Copied'
     setTimeout(() => (fixPrompt.textContent = 'Copy fix prompt'), COPIED_MS)
   })
-  row.append(copy, post, fix, fixPrompt)
+  const kept = source.slice(0, MAX_DISMISSED_CHARS)
+  const dismissed = view.dismissed.includes(kept)
+  const dismiss = element('button', 'link finding-dismiss', dismissed ? 'Dismissed' : 'Dismiss')
+  dismiss.type = 'button'
+  dismiss.disabled = dismissed
+  dismiss.title = 'Later reviews of this repository will not repeat this finding'
+  dismiss.addEventListener('click', async () => {
+    view.dismissed = [...view.dismissed.filter(text => text !== kept), kept].slice(-MAX_DISMISSED)
+    await chrome.storage.local.set({ [dismissedStorageKey(view.pr.repo)]: view.dismissed })
+    dismiss.textContent = 'Dismissed'
+    dismiss.disabled = true
+  })
+  row.append(copy, post, fix, fixPrompt, dismiss)
   return row
+}
+
+function forgetDismissed() {
+  chrome.storage.local.remove(dismissedStorageKey(view.pr.repo))
+  view.dismissed = []
+  render()
+}
+
+function setNotify(wanted) {
+  if (!wanted) return setOption('notify', false)
+  chrome.permissions.request({ permissions: ['notifications'] }, granted => setOption('notify', Boolean(granted)))
+}
+
+function renderQueue() {
+  const items = view.pr || needsSetup() ? [] : view.queue
+  elements.queue.hidden = items.length === 0
+  elements.queueList.replaceChildren(
+    ...items.map(item => {
+      const row = element('li')
+      const link = element('button', 'link', `${item.repo}#${item.number}`)
+      link.type = 'button'
+      link.addEventListener('click', () => chrome.tabs.update(view.tabId, { url: item.url }))
+      row.append(link, element('span', 'queue-title', item.title), element('span', 'menu-sub', item.author))
+      return row
+    }),
+  )
+}
+
+function loadQueue() {
+  if (view.pr || Date.now() - view.queueAt < QUEUE_TTL_MS) return
+  view.queueAt = Date.now()
+  chrome.runtime.sendMessage({ type: 'queue' }, answer => {
+    view.queue = (answer && answer.items) || []
+    renderQueue()
+  })
+}
+
+function reportSeen() {
+  if (!view.pr || !view.chat || view.chat.running) return
+  const mark = `${view.pr.key}:${view.chat.entries.length}`
+  if (mark === view.seenMark) return
+  view.seenMark = mark
+  chrome.runtime.sendMessage({ type: 'seen', key: view.pr.key })
 }
 
 function shortPath(files, file) {
@@ -630,9 +704,10 @@ function syncControls() {
   elements.send.setAttribute('aria-label', running ? 'Stop' : 'Send')
   setPickerDisabled(running)
   const lastEntry = view.chat && view.chat.entries[view.chat.entries.length - 1]
-  const reviewed = Boolean(lastEntry && lastEntry.completed && view.chat.hasReview)
   const answered = Boolean(lastEntry && lastEntry.completed)
-  const showActions = !running && (pageKind() === PULL_REQUEST ? reviewed : pageKind() === ISSUE && answered)
+  const hasReview = Boolean(view.chat && view.chat.hasReview)
+  const unlocked = (view.chat && view.chat.unlocked) || []
+  const showActions = !running && answered && (pageKind() === PULL_REQUEST ? hasReview || unlocked.length > 0 : pageKind() === ISSUE)
   elements.actions.hidden = !showActions
   const posted = (view.chat && view.chat.posted) || []
   for (const button of document.querySelectorAll('[data-posts]')) button.disabled = Boolean(engine.readonly) || running
@@ -644,8 +719,9 @@ function syncControls() {
   for (const button of elements.transcript.querySelectorAll('.finding-fix')) button.hidden = !fixable
   for (const button of elements.transcript.querySelectorAll('.finding-fix-prompt')) button.hidden = fixable
   for (const button of elements.actions.querySelectorAll('button')) {
-    const { kind, reviewer, fixAll } = button.dataset
-    button.hidden = kind !== pageKind() || (Boolean(reviewer) && own) || (Boolean(fixAll) && !fixable)
+    const { kind, reviewer, fixAll, needs, author } = button.dataset
+    const unmet = needs === 'review' ? !hasReview : Boolean(needs) && !unlocked.includes(needs)
+    button.hidden = kind !== pageKind() || (Boolean(reviewer) && own) || (Boolean(fixAll) && !fixable) || (Boolean(author) && !own) || unmet
   }
   elements.actionsNote.hidden = !showActions || !engine.readonly
   elements.actionsNote.textContent = `${engine.label} runs read-only here. Pick another agent to post or fix; it gets this conversation as context.`
@@ -666,6 +742,8 @@ function render() {
   const place = (view.options.worktree ? ' · isolated worktree' : '') + readOnly
   elements.footnote.textContent = folder ? `Runs locally in ${folder}${place}` : `Runs locally with your own coding agent${place}`
   renderSetup()
+  renderQueue()
+  reportSeen()
   renderStale()
   renderChips()
   refreshAnchors()
@@ -676,11 +754,15 @@ async function loadChat() {
   if (!view.pr) {
     view.chat = null
     render()
+    loadQueue()
     return
   }
   const { key } = view.pr
+  const dismissedKey = dismissedStorageKey(view.pr.repo)
   const stored = await chrome.storage.session.get(chatStorageKey(key))
+  const kept = await chrome.storage.local.get(dismissedKey)
   if (!view.pr || view.pr.key !== key) return
+  view.dismissed = kept[dismissedKey] || []
   view.chat = stored[chatStorageKey(key)] || null
   render()
   checkHead()
@@ -700,6 +782,7 @@ async function refreshActiveTab() {
   if ((pullRequest && pullRequest.key) === (view.pr && view.pr.key)) {
     renderChips()
     checkHead()
+    loadQueue()
     return
   }
   view.pr = pullRequest
@@ -787,13 +870,15 @@ async function openFile(path, line, endLine) {
   chrome.tabs.update(view.tabId, { url: `${page}#diff-${anchor}R${line}` })
 }
 
-function addAction(container, label, variant, request, posts, kind) {
+function addAction(container, label, variant, request, posts, kind, needs) {
   const button = element('button', `btn btn-sm ${variant}`.trim(), label)
   button.type = 'button'
   if (kind) button.dataset.kind = kind
+  if (needs) button.dataset.needs = needs
   if (posts) button.dataset.posts = 'true'
   if (OWN_PR_HIDDEN_ACTIONS.includes(label)) button.dataset.reviewer = 'true'
   if (label === FIX_ALL_LABEL) button.dataset.fixAll = 'true'
+  if (label === DESCRIPTION_UPDATE_LABEL) button.dataset.author = 'true'
   button.addEventListener('click', () => start(request))
   container.append(button)
 }
@@ -831,9 +916,12 @@ elements.transcript.addEventListener('click', event => {
 for (const action of REVIEW_ACTIONS) {
   const posts = action.label !== 'Draft review first'
   const request = { mode: 'ask', text: action.prompt, label: action.label, action: posts }
-  addAction(elements.actions, action.label, action.variant, request, posts, PULL_REQUEST)
+  addAction(elements.actions, action.label, action.variant, request, posts, PULL_REQUEST, 'review')
 }
-addAction(elements.actions, FIX_ALL_LABEL, 'btn-primary', { mode: 'fix', text: '', label: FIX_ALL_LABEL, action: true }, true, PULL_REQUEST)
+addAction(elements.actions, FIX_ALL_LABEL, 'btn-primary', { mode: 'fix', text: '', label: FIX_ALL_LABEL, action: true }, true, PULL_REQUEST, 'review')
+addAction(elements.actions, THREADS_REPLY_LABEL, 'btn-primary', { mode: 'ask', text: THREADS_REPLY_PROMPT, label: THREADS_REPLY_LABEL, action: true }, true, PULL_REQUEST, 'threads')
+addAction(elements.actions, DESCRIPTION_UPDATE_LABEL, 'btn-primary', { mode: 'ask', text: DESCRIPTION_UPDATE_PROMPT, label: DESCRIPTION_UPDATE_LABEL, action: true }, true, PULL_REQUEST, 'description')
+addAction(elements.actions, THREADS_LABEL, '', { mode: 'threads', label: THREADS_LABEL, action: true, unlocks: 'threads' }, false, PULL_REQUEST)
 addAction(elements.actions, CI_LABEL, '', { mode: 'ci' }, false, PULL_REQUEST)
 addAction(elements.actions, ISSUE_FIX_LABEL, 'btn-primary', { mode: 'fix', text: '', label: ISSUE_FIX_LABEL, action: true }, true, ISSUE)
 for (const action of ISSUE_ACTIONS) {
@@ -841,6 +929,8 @@ for (const action of ISSUE_ACTIONS) {
   addAction(elements.actions, action.label, action.variant, request, action.posts, ISSUE)
 }
 addAction(elements.starters, FILES_STARTER.label, '', { mode: 'ask', text: FILES_STARTER.prompt, label: FILES_STARTER.label }, false, PULL_REQUEST)
+addAction(elements.starters, THREADS_LABEL, '', { mode: 'threads', label: THREADS_LABEL, action: true, unlocks: 'threads' }, false, PULL_REQUEST)
+addAction(elements.starters, DESCRIPTION_LABEL, '', { mode: 'ask', text: DESCRIPTION_PROMPT, label: DESCRIPTION_LABEL, unlocks: 'description' }, false, PULL_REQUEST)
 addAction(elements.starters, CI_LABEL, '', { mode: 'ci' }, false, PULL_REQUEST)
 addAction(elements.starters, INVESTIGATE_LABEL, 'btn-primary', { mode: 'ask', text: INVESTIGATE_PROMPT, label: INVESTIGATE_LABEL }, false, ISSUE)
 addAction(elements.starters, RELATED_STARTER.label, '', { mode: 'ask', text: RELATED_STARTER.prompt, label: RELATED_STARTER.label }, false, ISSUE)

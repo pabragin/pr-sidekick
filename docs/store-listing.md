@@ -71,6 +71,7 @@ The screenshots show the real panel with sample data.
 | `nativeMessaging` | The extension sends the page address and the user's request to a local program installed by the user, which runs the user's own coding agent. This is the core function. |
 | `sidePanel` | The whole interface is a side panel next to the GitHub page. |
 | `storage` | Remembers the chosen agent, model and options, the clone folder of each repository, and the conversation of each page for the browser session. |
+| `notifications` (optional) | Asked only when the user turns on "Notify when done": a system notification when a review has finished while the panel shows another page. |
 | `scripting` | Adds the page script to GitHub tabs that were open before the extension was installed or updated, so the button works without a page reload. |
 | Host permission `https://github.com/*` | Shows a button on pull request and issue pages, reads the page address and the text the user selected, and scrolls the pull request page to a line the user clicked in the panel. |
 | Remote code | No. All code is in the package. |

@@ -145,8 +145,8 @@ test('with no clone the panel can point to a folder', async () => {
 test('the panel learns whether the local host is ready, outdated or missing', async () => {
   const background = loadBackground()
   await background.send({ type: 'panel-opened' })
-  await background.emit(background.ports[0], { type: 'engines', host_version: 1, engines: ENGINES })
-  assert.deepEqual(background.data.local.host, { state: 'ready', version: 1 })
+  await background.emit(background.ports[0], { type: 'engines', host_version: 3, engines: ENGINES })
+  assert.deepEqual(background.data.local.host, { state: 'ready', version: 3 })
   assert.equal(background.data.local.engines.length, 2)
   await background.send({ type: 'check-engines' })
   await background.emit(background.ports[1], { type: 'engines', engines: ENGINES })
@@ -177,6 +177,69 @@ test('a failed update keeps the reason for the panel', async () => {
   background.ports[1].fail('host exited')
   await background.settle()
   assert.match(background.data.local.host.error, /Run this in a terminal instead/)
+})
+
+test('addressing review comments starts a fresh full-access run and unlocks the replies', async () => {
+  const background = loadBackground({ engines: ENGINES, options: { worktree: true } })
+  const review = await startReview(background)
+  await background.emit(review, { type: 'session', session_id: 'session-1' })
+  await background.emit(review, { type: 'done', duration_ms: 1 })
+  const threads = await startReview(background, PULL_REQUEST, { mode: 'threads', label: 'Address review comments', action: true, unlocks: 'threads' })
+  const message = runMessage(threads)
+  assert.deepEqual([message.mode, message.session_id, message.access], ['threads', undefined, 'full'])
+  assert.deepEqual(background.chat(KEY).unlocked, ['threads'])
+  assert.equal(background.chat(KEY).entries.at(-1).text, 'Address review comments')
+})
+
+test('the badge counts running requests and marks a finished one until it is seen', async () => {
+  const background = loadBackground({ engines: ENGINES })
+  const port = await startReview(background)
+  assert.equal(background.shown.badge, '1')
+  await background.emit(port, { type: 'done', duration_ms: 1 })
+  assert.equal(background.shown.badge, '✓')
+  await background.send({ type: 'seen', key: KEY })
+  assert.equal(background.shown.badge, '')
+  assert.deepEqual(background.shown.cleared, [KEY])
+})
+
+test('a notification is sent only when asked for and the result is still unseen', async () => {
+  const wait = () => new Promise(resolve => setTimeout(resolve, 1700))
+  const silent = loadBackground({ engines: ENGINES })
+  await silent.emit(await startReview(silent), { type: 'done', duration_ms: 1 })
+  const seen = loadBackground({ engines: ENGINES, options: { notify: true } })
+  await seen.emit(await startReview(seen), { type: 'done', duration_ms: 1 })
+  await seen.send({ type: 'seen', key: KEY })
+  const unseen = loadBackground({ engines: ENGINES, options: { notify: true } })
+  await unseen.emit(await startReview(unseen), { type: 'done', duration_ms: 1 })
+  await wait()
+  assert.deepEqual([silent.shown.notifications.length, seen.shown.notifications.length], [0, 0])
+  assert.equal(unseen.shown.notifications.length, 1)
+  assert.equal(unseen.shown.notifications[0].id, KEY)
+  assert.match(unseen.shown.notifications[0].message, /finished$/)
+})
+
+test('a review carries the findings dismissed in this repository', async () => {
+  const background = loadBackground({ engines: ENGINES, 'dismissed:octo/repo': ['1. **Low: typo**'] })
+  const review = await startReview(background)
+  assert.deepEqual(runMessage(review).dismissed, ['1. **Low: typo**'])
+  await background.emit(review, { type: 'done', duration_ms: 1 })
+  const ask = await startReview(background, PULL_REQUEST, { mode: 'ask', text: 'why?' })
+  assert.equal(runMessage(ask).dismissed, undefined)
+})
+
+test('the review queue comes from the host and a failure is an empty answer', async () => {
+  const background = loadBackground({ engines: ENGINES })
+  const pending = background.send({ type: 'queue' })
+  await background.settle()
+  const items = [{ repo: 'octo/repo', number: 3, title: 'Fix it', url: 'https://github.com/octo/repo/pull/3', author: 'ann' }]
+  await background.emit(background.ports[0], { type: 'queue', items })
+  assert.deepEqual(background.ports[0].posted[0], { type: 'queue' })
+  const failing = loadBackground({ engines: ENGINES })
+  const failed = failing.send({ type: 'queue' })
+  await failing.settle()
+  failing.ports[0].fail('gone')
+  assert.equal(JSON.stringify(await failed), '[{"items":null}]')
+  assert.equal(JSON.stringify(await pending), JSON.stringify([{ items }]))
 })
 
 test('a usage limit ends the run with a card that can repeat the request', async () => {

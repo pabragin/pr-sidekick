@@ -1,5 +1,5 @@
 const HOST_NAME = 'com.pr_sidekick.host'
-const REQUIRED_HOST_VERSION = 1
+const REQUIRED_HOST_VERSION = 3
 const SELF_UPDATING_HOST_VERSION = 2
 const SETUP_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/pabragin/pr-sidekick/main/setup.sh | bash'
 const HOST_READY = 'ready'
@@ -53,6 +53,13 @@ function limitWindowLabel(window) {
 
 function chatStorageKey(key) {
   return `chat:${key}`
+}
+
+const MAX_DISMISSED = 30
+const MAX_DISMISSED_CHARS = 500
+
+function dismissedStorageKey(repo) {
+  return `dismissed:${repo.toLowerCase()}`
 }
 
 function folderStorageKey(repo) {

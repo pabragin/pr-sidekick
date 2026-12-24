@@ -22,6 +22,28 @@ SECONDS_PER_DAY = 24 * 60 * 60
 RETENTION_DAYS = 7
 MAX_WORKTREES = 20
 MAX_LINKED_ISSUES = 5
+MAX_REVIEW_THREADS = 50
+MAX_QUEUE = 20
+MAX_QUEUE_TITLE_CHARS = 200
+GITHUB_URL_PREFIX = "https://github.com/"
+MAX_THREAD_COMMENTS = 20
+MAX_THREAD_COMMENT_CHARS = 4_000
+REVIEW_THREADS_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) {
+        nodes {
+          isResolved
+          isOutdated
+          path
+          line
+          originalLine
+          comments(first: %d) { nodes { databaseId author { login } body } }
+        }
+      }
+    }
+  }
+}""" % MAX_THREAD_COMMENTS
 MAX_ISSUE_CHARS = 6_000
 MAX_ISSUE_BODY_CHARS = 20_000
 MAX_ISSUE_COMMENTS = 30
@@ -226,6 +248,63 @@ def pull_request_details(
         return json.loads(viewed.stdout)
     except ValueError:
         return {}
+
+
+def review_queue(environment):
+    arguments = ["search", "prs", "--review-requested=@me", "--state=open", "--limit", str(MAX_QUEUE)]
+    searched = run_gh(environment, [*arguments, "--json", "repository,number,title,url,author,isDraft"])
+    if searched is None or searched.returncode != 0:
+        return None
+    try:
+        found = json.loads(searched.stdout)
+    except ValueError:
+        return None
+    items = []
+    for entry in found:
+        repo = (entry.get("repository") or {}).get("nameWithOwner") or ""
+        url = str(entry.get("url") or "")
+        if entry.get("isDraft") or not repo or not url.startswith(GITHUB_URL_PREFIX):
+            continue
+        items.append(
+            {
+                "repo": repo,
+                "number": entry.get("number"),
+                "title": str(entry.get("title") or "")[:MAX_QUEUE_TITLE_CHARS],
+                "url": url,
+                "author": (entry.get("author") or {}).get("login") or "",
+            }
+        )
+    return items
+
+
+def review_threads(environment, repo, pr):
+    owner, name = repo.split("/")
+    arguments = ["api", "graphql", "-f", f"query={REVIEW_THREADS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={pr}"]
+    answered = run_gh(environment, arguments)
+    if answered is None or answered.returncode != 0:
+        return None
+    try:
+        nodes = json.loads(answered.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    threads = []
+    for node in nodes:
+        comments = ((node.get("comments") or {}).get("nodes")) or []
+        if node.get("isResolved") or not comments:
+            continue
+        threads.append(
+            {
+                "path": node.get("path") or "",
+                "line": node.get("line") or node.get("originalLine"),
+                "outdated": bool(node.get("isOutdated")),
+                "comment_id": comments[0].get("databaseId"),
+                "comments": [
+                    {"author": (comment.get("author") or {}).get("login") or "", "body": (comment.get("body") or "")[:MAX_THREAD_COMMENT_CHARS]}
+                    for comment in comments
+                ],
+            }
+        )
+    return threads[:MAX_REVIEW_THREADS]
 
 
 def issue_references(repo, pr, details):

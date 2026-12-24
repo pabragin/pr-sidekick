@@ -3,14 +3,20 @@ importScripts('shared.js')
 const INSTALL_HINT = `Run this in a terminal, restart the browser and try again:\n${SETUP_COMMAND}`
 const UPDATE_FAILED_HINT = `The local host did not answer. Run this in a terminal instead:\n${SETUP_COMMAND}`
 const MAX_PARALLEL_RUNS = 3
+const BADGE_DONE = '✓'
+const BADGE_COLOR = '#1f6feb'
+const SEEN_GRACE_MS = 1500
+const NOTIFICATION_ICON = 'icons/icon128.png'
 const MAX_HISTORY_TURNS = 6
 const MAX_HISTORY_ANSWER_CHARS = 12000
 const HEAD_CHECK_INTERVAL_MS = 60000
 const LOCATE_TIMEOUT_MS = 15000
 const REVIEWING_MODES = ['review', 'update']
-const FRESH_SESSION_MODES = ['review', 'fix']
+const FRESH_SESSION_MODES = ['review', 'fix', 'threads']
+const EDITING_MODES = ['fix', 'threads']
 
 const runs = new Map()
+const unseen = new Set()
 const headChecks = new Map()
 let queue = Promise.resolve()
 
@@ -46,8 +52,53 @@ function isActive(current) {
   return runs.get(current.pr.key) === current
 }
 
+function syncBadge() {
+  chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR })
+  chrome.action.setBadgeText({ text: runs.size ? String(runs.size) : unseen.size ? BADGE_DONE : '' })
+}
+
+async function notify(current, entry) {
+  const { key, label } = current.pr
+  if (!unseen.has(key) || !chrome.notifications) return
+  const { options = {} } = await chrome.storage.local.get('options')
+  if (!options.notify) return
+  const message = entry.completed ? `${describeRequest(current.pr, current).split('\n')[0]}: finished` : `Stopped: ${entry.text.split('\n')[0]}`
+  chrome.notifications.create(key, { type: 'basic', iconUrl: chrome.runtime.getURL(NOTIFICATION_ICON), title: label, message })
+}
+
+function announce(current, entry) {
+  unseen.add(current.pr.key)
+  setTimeout(() => notify(current, entry), SEEN_GRACE_MS)
+}
+
+function markSeen(key) {
+  unseen.delete(key)
+  syncBadge()
+  if (chrome.notifications) chrome.notifications.clear(key)
+}
+
+async function showPage(key) {
+  const { tabs = {} } = await chrome.storage.session.get('tabs')
+  const tabId = Object.keys(tabs).find(id => tabs[id] === key)
+  if (!tabId) return
+  const tab = await chrome.tabs.update(Number(tabId), { active: true })
+  if (tab && chrome.windows) chrome.windows.update(tab.windowId, { focused: true })
+}
+
+let watchingNotifications = false
+
+function watchNotifications() {
+  if (!chrome.notifications || watchingNotifications) return
+  watchingNotifications = true
+  chrome.notifications.onClicked.addListener(showPage)
+}
+
+watchNotifications()
+chrome.permissions.onAdded.addListener(watchNotifications)
+
 function release(current) {
   if (isActive(current)) runs.delete(current.pr.key)
+  syncBadge()
   if (!current.port) return
   const closing = current.port
   current.port = null
@@ -56,6 +107,7 @@ function release(current) {
 
 function finish(current, entry) {
   if (!isActive(current)) return
+  if (entry && (entry.completed || entry.kind !== 'summary')) announce(current, entry)
   release(current)
   updateChat(current.pr.key, chat => {
     chat.running = false
@@ -91,6 +143,8 @@ async function launch(current, path) {
   current.awaitingFolder = false
   await chrome.storage.local.set({ [folderStorageKey(current.pr.repo)]: path })
   const chat = await updateChat(current.pr.key, stored => (stored.folder = path))
+  const dismissedKey = dismissedStorageKey(current.pr.repo)
+  const dismissed = REVIEWING_MODES.includes(current.mode) ? (await chrome.storage.local.get(dismissedKey))[dismissedKey] : undefined
   if (!isActive(current) || !current.port) return
   const resumable =
     current.resumable &&
@@ -116,6 +170,7 @@ async function launch(current, path) {
     history: resumable ? undefined : historyOf(chat),
     selection: current.selection || undefined,
     since: current.since || undefined,
+    dismissed,
   })
 }
 
@@ -230,6 +285,7 @@ async function startRun(pullRequest, request) {
     port: null,
   }
   runs.set(key, current)
+  syncBadge()
   const { selection = DEFAULT_SELECTION, options = {}, engines = [] } = await chrome.storage.local.get(['selection', 'options', 'engines'])
   const engine = engines.find(candidate => candidate.id === selection.engine)
   current.engine = selection.engine
@@ -237,11 +293,12 @@ async function startRun(pullRequest, request) {
   current.resumable = !engine || engine.resumable !== false
   current.readOnly = Boolean(options.worktree) && !current.action
   current.worktree = current.readOnly && pullRequest.kind === PULL_REQUEST
-  current.place = current.mode === 'fix' ? 'fix' : current.worktree ? 'worktree' : 'clone'
+  current.place = EDITING_MODES.includes(current.mode) ? 'fix' : current.worktree ? 'worktree' : 'clone'
   await updateChat(key, chat => {
     if (current.mode === 'review') Object.assign(chat, newChat(), { folder: chat.folder })
     chat.entries.push({ kind: 'user', text: describeRequest(pullRequest, request) })
     if (REVIEWING_MODES.includes(current.mode)) chat.hasReview = true
+    if (request.unlocks) chat.unlocked = [...new Set([...(chat.unlocked || []), request.unlocks])]
     if (request.finding) chat.posted = [...(chat.posted || []), request.finding]
     chat.running = true
     chat.startedAt = Date.now()
@@ -378,6 +435,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     locateFile(message, respond)
     return true
   }
+  if (message.type === 'queue') {
+    askHost({ type: 'queue' }, ['queue'], answer => respond({ items: answer.items }), () => respond({ items: null }))
+    return true
+  }
+  if (message.type === 'seen') markSeen(message.key)
   if (message.type === 'review-request' && sender.tab) {
     chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {})
     const pullRequest = parsePage(message.url)

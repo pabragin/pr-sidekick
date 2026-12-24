@@ -3,3 +3,4 @@ host/run-host.sh
 __pycache__/
 host/models-*.json
 dist/
+.DS_Store

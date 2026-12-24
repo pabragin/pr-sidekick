@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PR Sidekick",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Review the open GitHub pull request with your local coding agent (Claude Code, Codex or Cursor) in the matching project folder.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -9,6 +9,9 @@
     "scripting",
     "sidePanel",
     "storage"
+  ],
+  "optional_permissions": [
+    "notifications"
   ],
   "host_permissions": [
     "https://github.com/*"

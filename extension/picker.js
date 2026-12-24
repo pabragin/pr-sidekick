@@ -104,6 +104,14 @@ function agentMenuContent() {
   const optionText = element('span', 'menu-label')
   optionText.append(element('span', '', 'Isolated worktree'), element('span', 'menu-sub', WORKTREE_HINT))
   option.append(checkbox, optionText)
+  const notifyOption = element('label', 'menu-option')
+  const notifyBox = element('input')
+  notifyBox.type = 'checkbox'
+  notifyBox.checked = Boolean(view.options.notify)
+  notifyBox.addEventListener('change', () => setNotify(notifyBox.checked))
+  const notifyText = element('span', 'menu-label')
+  notifyText.append(element('span', '', 'Notify when done'), element('span', 'menu-sub', 'A system notification when a run ends while the panel shows another page.'))
+  notifyOption.append(notifyBox, notifyText)
   const foot = element('div', 'menu-foot')
   const recheck = element('button', 'link', 'Re-check')
   recheck.type = 'button'
@@ -113,14 +121,26 @@ function agentMenuContent() {
     recheckEngines()
   })
   foot.append(element('span', '', 'Agents installed on this computer'), recheck)
-  if (!canUpdateHost()) return [head, list, option, foot]
+  const sections = [head, list, option, notifyOption, foot]
+  if (view.pr && view.dismissed.length) {
+    const kept = element('div', 'menu-foot')
+    const forget = element('button', 'link', 'Forget them')
+    forget.type = 'button'
+    forget.addEventListener('click', () => {
+      forgetDismissed()
+      closeMenus()
+    })
+    kept.append(element('span', '', `Dismissed findings in this repository: ${view.dismissed.length}`), forget)
+    sections.push(kept)
+  }
+  if (!canUpdateHost()) return sections
   const maintenance = element('div', 'menu-foot')
   const update = element('button', 'link', view.host.updating ? 'Updating…' : 'Update the local host')
   update.type = 'button'
   update.disabled = Boolean(view.host.updating)
   update.addEventListener('click', updateHost)
   maintenance.append(element('span', '', view.host.error || 'Gets the newest version from GitHub'), update)
-  return [head, list, option, foot, maintenance]
+  return [...sections, maintenance]
 }
 
 function matchingModels(engine) {

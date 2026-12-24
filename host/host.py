@@ -36,6 +36,8 @@ from checkout import (
     prune_worktrees,
     pull_request_details,
     remote_for,
+    review_queue,
+    review_threads,
     stored_refs,
     viewer_login,
     worktree_path,
@@ -45,7 +47,7 @@ from prompts import FULL_ACCESS, READ_ONLY
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
-HOST_VERSION = 2
+HOST_VERSION = 3
 UPDATE_TIMEOUT_SECONDS = 120
 MAX_CHUNK_CHARS = 200_000
 STDERR_TAIL_CHARS = 2_000
@@ -54,7 +56,11 @@ TEXT_FLUSH_SECONDS = 0.15
 KILL_GRACE_SECONDS = 3
 MAX_HISTORY_ENTRIES = 20
 MAX_PATH_CHARS = 1000
-MODES = ("review", "ask", "update", "ci", "fix")
+MODES = ("review", "ask", "update", "ci", "fix", "threads")
+MAX_DISMISSED = 30
+MAX_DISMISSED_CHARS = 500
+NO_THREADS_TEXT = "There are no unresolved review threads on this pull request."
+THREADS_UNREADABLE_TEXT = "The review threads could not be read: the GitHub CLI is missing or not signed in."
 PULL_REQUEST = "pr"
 ISSUE = "issue"
 REPOSITORY = "repo"
@@ -189,6 +195,10 @@ def handle_resolve(config, message):
     send({**repos_message(config, repo, refresh=bool(message.get("refresh"))), "id": message.get("id")})
 
 
+def handle_queue(config, message):
+    send({"type": "queue", "id": message.get("id"), "items": review_queue(environment_for(config))})
+
+
 def handle_update(config, message):
     root = os.path.dirname(BASE_DIR)
     environment = environment_for(config)
@@ -321,6 +331,8 @@ def parse_request(config, message):
     }
     history = message.get("history") or []
     selection = message.get("selection")
+    dismissed = message.get("dismissed")
+    request["dismissed"] = [text[:MAX_DISMISSED_CHARS] for text in dismissed if isinstance(text, str)][-MAX_DISMISSED:] if isinstance(dismissed, list) else []
     numbered = request["kind"] != REPOSITORY
     if not is_valid_repo(request["repo"]) or request["kind"] not in KINDS or request["mode"] not in MODES:
         raise ValueError("Invalid request")
@@ -349,6 +361,10 @@ def parse_request(config, message):
         if request["engine"].readonly:
             raise ValueError(f"{request['engine'].label} runs read-only here. Pick another agent to fix this.")
         request.update({"access": FULL_ACCESS, "isolated": False, "session_id": None})
+    if request["mode"] == "threads":
+        request["session_id"] = None
+        if not request["engine"].readonly:
+            request.update({"access": FULL_ACCESS, "isolated": False})
     if request["engine"].readonly or request["isolated"]:
         request["access"] = READ_ONLY
     if request["mode"] == "review" or not request["engine"].resumable:
@@ -467,7 +483,7 @@ def run(config, message):
         context = "" if resumed else prompts.context_block(engine, access, repo, pr, details, head, base, isolated, issues)
         history = [] if resumed else request["history"]
         if mode == "review":
-            prompt = prompts.review_prompt(context)
+            prompt = prompts.review_prompt(context, request["dismissed"])
         elif mode == "ask":
             if resumed:
                 prompt = prompts.follow_up_prompt(access, selection, request["text"])
@@ -479,12 +495,26 @@ def run(config, message):
             remote = remote_for(environment, path, repo)
             editing = {"commands": prompts.fix_commands(branch, in_clone, remote)}
             prompt = prompts.fix_prompt(context, history, branch, in_clone, remote, request["text"])
+        elif mode == "threads":
+            send({"type": "step", "id": request_id, "text": "Reading the review threads"})
+            threads = review_threads(environment, repo, pr)
+            if not threads:
+                outcome = finished_with(request_id, THREADS_UNREADABLE_TEXT if threads is None else NO_THREADS_TEXT)
+                return
+            if change["fixable"] and access == FULL_ACCESS:
+                send({"type": "step", "id": request_id, "text": "Preparing the branch"})
+                cwd, branch, in_clone = fix_place(environment, request, details, head)
+                remote = remote_for(environment, path, repo)
+                editing = {"commands": prompts.fix_commands(branch, in_clone, remote)}
+                prompt = prompts.threads_prompt(context, history, branch, in_clone, remote, threads)
+            else:
+                prompt = prompts.threads_summary_prompt(context, history, threads)
         elif mode == "update":
             since = request["since"] if has_commit(environment, path, request["since"]) else None
             if since and head and head.startswith(since):
                 outcome = finished_with(request_id, "There are no new commits since the last review.")
                 return
-            prompt = prompts.update_prompt(context, history, since, head)
+            prompt = prompts.update_prompt(context, history, since, head, request["dismissed"])
         else:
             send({"type": "step", "id": request_id, "text": "Reading the failing checks"})
             collected = checks.collect(environment, repo, pr, details.get("baseRefName"), lambda: state["cancelled"])
@@ -602,6 +632,7 @@ HANDLERS = {
     "head": handle_head,
     "link": handle_link,
     "update": handle_update,
+    "queue": handle_queue,
     "locate": handle_locate,
     "run": handle_run,
     "clone": handle_clone,

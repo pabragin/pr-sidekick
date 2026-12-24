@@ -57,15 +57,24 @@ function loadBackground(local = {}) {
     ports.push(port)
     return port
   }
+  const shown = { badge: '', notifications: [], cleared: [] }
   const chrome = {
     storage: { local: storageArea(data.local), session: storageArea(data.session) },
     runtime: {
       connectNative,
+      getURL: file => `chrome-extension://test/${file}`,
       lastError: null,
       onInstalled: { addListener() {} },
       onMessage: { addListener: listener => listeners.push(listener) },
     },
     sidePanel: { setPanelBehavior() {}, open: async () => {} },
+    action: { setBadgeText: ({ text }) => (shown.badge = text), setBadgeBackgroundColor() {} },
+    notifications: {
+      create: (id, options) => shown.notifications.push({ id, ...options }),
+      clear: id => shown.cleared.push(id),
+      onClicked: { addListener() {} },
+    },
+    permissions: { onAdded: { addListener() {} } },
     tabs: { onUpdated: { addListener() {} }, onRemoved: { addListener() {} }, query: async () => [] },
     scripting: { insertCSS: async target => injected.push(target), executeScript: async target => injected.push(target) },
   }
@@ -76,11 +85,14 @@ function loadBackground(local = {}) {
   return {
     data,
     ports,
+    shown,
     settle,
     chat: key => data.session[`chat:${key}`],
     send: async (message, sender = {}) => {
-      listeners.forEach(listener => listener(message, sender, () => {}))
+      const answers = []
+      listeners.forEach(listener => listener(message, sender, answer => answers.push(answer)))
       await settle()
+      return answers
     },
     emit: async (port, message) => {
       port.emit(message)

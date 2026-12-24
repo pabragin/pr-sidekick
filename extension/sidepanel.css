@@ -1149,3 +1149,28 @@ textarea::placeholder {
 #setup .choices {
   flex-direction: row;
 }
+
+#queue {
+  width: 100%;
+  margin-top: 20px;
+  text-align: left;
+}
+
+#queue-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#queue-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-muted, var(--border));
+}
+
+.queue-title {
+  flex: 1 1 100%;
+}

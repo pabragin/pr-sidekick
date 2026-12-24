@@ -22,6 +22,7 @@
 - **It acts when you say so.** Approve, request changes or post the whole review in one click. On your own pull request it commits the fix and pushes.
 - **It works on issues too.** Investigate an issue, post the answer, or open a draft pull request that fixes it. On any code page, ask about what you are looking at.
 - **It keeps up.** New commits get a review of only what changed, and **Check CI** says whether a failing check is your change or a flaky test.
+- **It answers your reviewers.** On your own pull request **Address review comments** fixes what the unresolved threads ask for, pushes, and drafts a reply for each thread.
 - **It is not married to one vendor.** Claude Code, Codex and Cursor work, each with its own current model list. When one hits its limit you continue with another, which gets the conversation so far.
 - **Nothing new to sign up for.** Your agents, your subscriptions, your machine. No server, no API key, no open port.
 
@@ -136,6 +137,12 @@ The panel also works outside pull requests, in the same local clone:
 - **Chat:** one per issue and one per repository; **New chat** in the header clears it.
 - **Read-only:** with **Isolated worktree** on, questions here run read-only in your clone. Without it the agent may act when you ask, for example comment on the issue.
 
+## Review queue and notifications
+
+- **Review queue:** on a page that is not a repository, issue or pull request, for example the GitHub home page, the panel lists the open pull requests that wait for your review (`gh search prs --review-requested=@me`, drafts left out, at most 20). A click opens the pull request in the tab.
+- **Badge:** the toolbar icon shows how many requests are running, and a check mark when one has finished and you have not looked at it yet.
+- **Notify when done** (agent menu, off by default): a system notification when a request ends while the panel shows another page. Turning it on asks the browser for the notifications permission; a click on the notification opens the tab of that page.
+
 ## Several pull requests at once
 
 - **One run per PR:** each PR has its own run and its own host process. Up to 3 PRs run at the same time; a fourth start shows a notice.
@@ -173,16 +180,19 @@ After a finished review the panel shows these buttons and **Check CI**. Each one
 | Button | What the agent does |
 |---|---|
 | Approve | Approves the PR on GitHub, with a short comment only when there is something to say |
-| Post findings | Posts one review of type comment: inline comments where a finding has a file and line, the rest in the body |
+| Post findings | Posts one review of type comment: inline comments where a finding has a file and line, the rest in the body. A small fix it is sure of goes in as a GitHub suggestion block, which the author applies in one click |
 | Request changes | Posts the same content as a review that requests changes |
 | Draft review first | Shows the exact text it would post and posts nothing |
 
-Each finding of a review has its own two links:
+Each finding of a review has its own links:
 
 - **Copy:** copies that finding as Markdown.
 - **Post to PR:** asks the agent to post only that finding, inline on its line when the line is in the diff, otherwise as a general comment. A posted finding shows **Post again**.
 
 - **Fix** (your own pull request) or **Copy fix prompt** (someone else's): see "Fixing your own pull request".
+- **Dismiss:** remembers the finding for this repository in the browser (the last 30), and later reviews are told not to repeat it. The agent menu shows how many are kept and has **Forget them**.
+
+**Write the description** on the start screen of a pull request drafts a title and a description from the diff and commits, following the repository's template. On your own pull request **Update the pull request** then sets them with `gh pr edit`.
 
 The review prompt asks for one numbered list with one finding per item, each starting with its severity (Critical, High, Medium or Low), so the panel can tell the findings apart.
 
@@ -199,6 +209,15 @@ The host compares the author of the pull request with your `gh` login. On your o
 - **Permissions:** for a fix Claude Code gets extra allow rules on top of your own settings and permission mode: file edits, single `git status`, `git diff`, `git log`, `git show`, `git add`, `git commit` and the one push command. Anything else, such as running tests, follows your settings. Cursor cannot fix: it runs read-only.
 
 On someone else's pull request a finding has **Copy fix prompt** instead: a ready instruction for the author's coding agent.
+
+## Review comments on your pull request
+
+**Address review comments** is on the start screen of a pull request and in the row under an answer. The host reads the unresolved review threads with `gh api graphql` (at most 50 threads, 20 comments each) and gives them to the agent as untrusted text.
+
+- **Your own pull request:** the agent checks each comment against the code, fixes what is right, one commit per thread or group of threads, and pushes to the branch, with the same place and permissions as **Fix**. It changes nothing for a question, for a comment it disagrees with or for one the code already addresses. It reports every thread with what it did and a draft reply.
+- **Reply in the threads:** appears after that. The agent posts each drafted reply in its thread; it does not resolve threads.
+- **Someone else's pull request, or a read-only agent:** the agent only lists the threads: what is asked and whether the current code already addresses it.
+- **Nothing to do:** with no unresolved threads the panel says so and no agent is started.
 
 ## Agents and models
 
