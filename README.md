@@ -26,6 +26,8 @@
 - **It is not married to one vendor.** Claude Code, Codex and Cursor work, each with its own current model list. When one hits its limit you continue with another, which gets the conversation so far.
 - **Nothing new to sign up for.** Your agents, your subscriptions, your machine. No server, no API key, no open port.
 
+![The review threads of a pull request being addressed, a video the agent recorded, and the list of pull requests that wait for your review](docs/team.png)
+
 ![An issue being investigated, the agent menu with the state of each agent, and the model menu](docs/more.png)
 
 ## Install

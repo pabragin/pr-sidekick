@@ -57,7 +57,7 @@ Free, with the source on GitHub: https://github.com/pabragin/pr-sidekick
 | Field | File |
 |---|---|
 | Icon, 128×128 | `extension/icons/icon128.png` |
-| Screenshots, 1280×800 | `docs/store/screenshot-1.png`, `screenshot-2.png`, `screenshot-3.png` |
+| Screenshots, 1280×800 | `docs/store/screenshot-1.png`, `screenshot-2.png`, `screenshot-3.png`, `screenshot-4.png` |
 | Small promo tile, 440×280 | `docs/store/promo-440x280.png` |
 | Marquee promo tile, 1400×560 | `docs/store/marquee-1400x560.png` |
 
