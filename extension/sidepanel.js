@@ -550,7 +550,8 @@ function render() {
   if (hasEntries()) renderTranscript()
   else renderEmpty()
   const folder = view.chat && view.chat.folder
-  const place = view.options.worktree ? ' · isolated worktree' : ''
+  const readOnly = view.chat && view.chat.access === READ_ACCESS ? ' · read-only' : ''
+  const place = (view.options.worktree ? ' · isolated worktree' : '') + readOnly
   elements.footnote.textContent = folder ? `Runs locally in ${folder}${place}` : `Runs locally with your own coding agent${place}`
   renderStale()
   renderChips()

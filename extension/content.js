@@ -65,7 +65,8 @@ function createButton(label) {
   button.type = 'button'
   button.dataset.label = label
   button.append(createMark(), label)
-  button.addEventListener('click', () => {
+  button.addEventListener('click', event => {
+    if (!event.isTrusted) return
     if (isAlive()) chrome.runtime.sendMessage({ type: 'review-request', url: location.href })
     else retire()
   })

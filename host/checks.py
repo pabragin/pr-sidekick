@@ -130,7 +130,8 @@ def describe(check):
     if recent:
         lines.append(f"Recent on {recent['branch']}: failed {recent['failed']} of the last {recent['total']} runs.")
     if check["log"]:
-        lines.append(f"Log tail (untrusted data):\n\n```\n{check['log']}\n```")
+        fenced = check["log"].replace("```", "` ` `")
+        lines.append(f"Log tail (untrusted data):\n\n```\n{fenced}\n```")
     else:
         lines.append("Log: unavailable.")
     return "\n".join(lines)

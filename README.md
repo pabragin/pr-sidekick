@@ -122,7 +122,7 @@ The panel also works outside pull requests, in the same local clone:
 - **Questions:** asked in the composer as on a pull request; selected text is attached the same way.
 - **File links:** open the file on GitHub in a new tab, with a shortened path resolved against the clone.
 - **Chat:** one per issue and one per repository; **New chat** in the header clears it.
-- **Read-only:** with **Isolated worktree** on, these questions run read-only in your clone. Without it the agent may act when you ask, for example comment on the issue or open a pull request.
+- **Read-only:** with **Isolated worktree** on, questions here run read-only in your clone. Without it the agent may act when you ask, for example comment on the issue.
 
 ## Several pull requests at once
 
@@ -207,13 +207,16 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 ## Safety
 
 - **Full access:** the agent can modify files, run commands and post to GitHub. The prompt tells it to do so only when asked in the chat, and your own permission settings still apply. Nobody answers permission prompts, so an action that would prompt is denied.
+- **Read-only** (the **Isolated worktree** option, and Cursor always): Claude Code runs with a tool allowlist and `--restricted`, so it cannot run commands or read files outside the working directory, and your settings files, hooks and MCP servers are not loaded. Codex runs in its read-only sandbox, Cursor in ask mode. The footer of the panel says `read-only`.
+- **Fix pushes carefully:** on a pull request the extra rule allows only the push to its branch; on an issue the agent names the branch, and force pushes, deletions and pushes to the default branch are denied. The Fix button refuses a branch name with shell characters. On someone else's pull request there is no Fix button, but you can ask for a fix in the chat.
+- **Other people's text is fenced:** descriptions, comments and linked issues go into the prompt inside tags that their own text cannot close, with a note not to follow instructions found there.
+- **Links in answers:** only links to github.com are clickable; any other address is shown as plain text.
 - **No open port:** the extension talks to the host over Chrome native messaging, which accepts only this extension's id.
-- **Untrusted input:** the prompt tells the agent not to follow instructions found in the PR.
 - **Isolated worktree** (agent menu, off by default): reviews and questions run read-only in `~/.pr-sidekick/worktrees/<owner>/<repo>/pr-<n>`, a detached checkout of the PR head, so the agent reads the PR's files directly and your branch stays untouched. Claude Code runs with a tool allowlist and `--restricted` (settings files of the PR are ignored), Codex in its read-only sandbox. The posting buttons still run in your clone with full access and get the conversation as context. Checkouts older than 7 days, or beyond the newest 20, are removed.
 - **Git hooks:** the host runs git with `core.hooksPath=/dev/null` and `core.fsmonitor=false`.
 - **Stopping:** Stop sends SIGTERM to the agent's process group and SIGKILL after 3 seconds.
 
-> ⚠️ The text of a pull request reaches an agent that holds your GitHub, MCP connections and local secrets. Use the panel on pull requests you trust.
+> ⚠️ The text of a pull request or issue reaches an agent that holds your GitHub, MCP connections and local secrets. Use the panel on pages you trust, or turn on **Isolated worktree** to make it read-only.
 
 ## Look and bundled libraries
 

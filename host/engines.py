@@ -267,7 +267,9 @@ class ClaudeEngine(Engine):
     def command(self, config, model, session_id, access, isolated, editing):
         command = [self.executable(config), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         if editing:
-            command += ["--allowedTools", *self.edit_tools, *[f"Bash({rule})" for rule in editing]]
+            command += ["--allowedTools", *self.edit_tools, *[f"Bash({rule})" for rule in editing["commands"]]]
+            if editing.get("denied"):
+                command += ["--disallowedTools", *[f"Bash({rule})" for rule in editing["denied"]]]
         if access == READ_ONLY:
             command += [
                 "--strict-mcp-config",
@@ -282,7 +284,7 @@ class ClaudeEngine(Engine):
                 "--disallowedTools",
                 *self.disallowed_tools,
             ]
-        if isolated:
+        if access == READ_ONLY:
             command.append("--restricted")
         if session_id:
             command += ["--resume", session_id]

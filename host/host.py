@@ -26,6 +26,7 @@ from checkout import (
     environment_for,
     fetch_pull_request,
     has_commit,
+    is_safe_branch,
     issue_details,
     linked_issues,
     locate_file,
@@ -56,7 +57,8 @@ REPOSITORY = "repo"
 KINDS = (PULL_REQUEST, ISSUE, REPOSITORY)
 MAX_PAGE_CHARS = 2000
 ISSUE_MODES = ("ask", "fix")
-REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*$")
+PAGE_BOUNDARY = ("", "/", "?", "#")
 SESSION_PATTERN = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$")
 LIMIT_TEXT_PATTERN = re.compile(r"usage limit|hit your .{0,20}limit|limit reached|rate limit|quota", re.IGNORECASE)
@@ -277,7 +279,9 @@ def parse_request(config, message):
     allowed_modes = MODES if request["kind"] == PULL_REQUEST else ISSUE_MODES if request["kind"] == ISSUE else ("ask",)
     if (numbered and request["pr"] <= 0) or request["mode"] not in allowed_modes:
         raise ValueError("Invalid request")
-    if request["page"] and (not request["page"].startswith(f"https://github.com/{request['repo']}") or "\n" in request["page"]):
+    prefix = f"https://github.com/{request['repo']}"
+    page = request["page"]
+    if page and (not page.startswith(prefix) or page[len(prefix) : len(prefix) + 1] not in PAGE_BOUNDARY or "\n" in page):
         raise ValueError("Invalid page")
     if request["kind"] != PULL_REQUEST:
         request["isolated"] = False
@@ -321,8 +325,8 @@ def describe_change(environment, details, head, base, files):
 
 def fix_place(environment, request, details, head):
     branch = str(details.get("headRefName") or "")
-    if not branch or details.get("isCrossRepository"):
-        raise ValueError("This pull request comes from a fork or its branch is unknown, so the fix cannot be pushed from here")
+    if not is_safe_branch(branch) or details.get("isCrossRepository"):
+        raise ValueError("This pull request comes from a fork or its branch name is unusual, so the fix cannot be pushed from here")
     if current_branch(environment, request["path"]) == branch:
         return request["path"], branch, True
     directory = prepare_worktree(environment, request["path"], request["repo"], request["pr"], head, FIX_WORKTREE)
@@ -336,7 +340,8 @@ def issue_fix(environment, request_id, request, context, remote):
     commit = fetch_branch(environment, path, remote, base)
     directory = prepare_worktree(environment, path, repo, number, commit, ISSUE_WORKTREE)
     prompt = prompts.issue_fix_prompt(context, request["history"], repo, number, base, remote, request["text"])
-    return prompt, directory, prompts.issue_fix_commands(remote)
+    editing = {"commands": prompts.issue_fix_commands(remote), "denied": prompts.issue_fix_denials(base)}
+    return prompt, directory, editing
 
 
 def page_prompt(environment, request_id, request, resumed):
@@ -373,6 +378,7 @@ def run(config, message):
         access, isolated, session_id = request["access"], request["isolated"], request["session_id"]
         resumed = bool(session_id)
         if request["kind"] != PULL_REQUEST:
+            send({"type": "access", "id": request_id, "access": access})
             prompt, cwd, editing = page_prompt(environment, request_id, request, resumed)
             if state["cancelled"]:
                 raise InterruptedError
@@ -389,8 +395,11 @@ def run(config, message):
             details = pull_request_details(environment, repo, pr)
             head, base = fetch_pull_request(environment, path, pr, details.get("baseRefName"), remote_for(environment, path, repo))
         files = changed_files(environment, path, base, head) if request["selection"] or not quick else []
-        if not quick:
-            send({**describe_change(environment, details, head, base, files), "id": request_id})
+        change = None if quick else describe_change(environment, details, head, base, files)
+        if change:
+            send({**change, "access": access, "id": request_id})
+        else:
+            send({"type": "access", "id": request_id, "access": access})
         cwd = path
         if isolated:
             worktree = worktree_path(repo, pr)
@@ -420,7 +429,7 @@ def run(config, message):
             send({"type": "step", "id": request_id, "text": "Preparing the branch"})
             cwd, branch, in_clone = fix_place(environment, request, details, head)
             remote = remote_for(environment, path, repo)
-            editing = prompts.fix_commands(branch, in_clone, remote)
+            editing = {"commands": prompts.fix_commands(branch, in_clone, remote)}
             prompt = prompts.fix_prompt(context, history, branch, in_clone, remote, request["text"])
         elif mode == "update":
             since = request["since"] if has_commit(environment, path, request["since"]) else None

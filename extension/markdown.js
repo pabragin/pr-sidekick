@@ -4,6 +4,7 @@ const FILE_REFERENCE = '((?:[\\w@.+-]+\\/)*[\\w@.+-]+\\.[A-Za-z][A-Za-z0-9]*|(?:
 const CODE_REFERENCE_PATTERN = new RegExp(`^${FILE_REFERENCE}$`)
 const TEXT_REFERENCE_PATTERN = new RegExp(`(?<![\\w/.-])${FILE_REFERENCE}(?![\\w-])`, 'g')
 
+const TRUSTED_LINK_PATTERN = /^https:\/\/github\.com\//
 const FINDING_MARKER_PATTERN = /^\s*\d+[.)]\s+/
 
 markdown.core.ruler.push('finding_lines', state => {
@@ -80,6 +81,11 @@ function renderMarkdown(text) {
   container.className = 'markdown'
   container.innerHTML = DOMPurify.sanitize(markdown.render(text), SANITIZER_OPTIONS)
   for (const link of container.querySelectorAll('a')) {
+    const address = link.getAttribute('href') || ''
+    if (!TRUSTED_LINK_PATTERN.test(address)) {
+      link.replaceWith(link.textContent === address ? address : `${link.textContent} (${address})`)
+      continue
+    }
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
   }

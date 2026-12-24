@@ -10,8 +10,13 @@ MAX_HISTORY_QUESTION_CHARS = 4_000
 MAX_HISTORY_ANSWER_CHARS = 12_000
 SHORT_COMMIT_CHARS = 12
 
+MAX_ATTRIBUTE_CHARS = 200
+ATTRIBUTE_UNSAFE_PATTERN = re.compile(r"[<>\"\r\n]")
 ACCESS_RULES = {
-    READ_ONLY: "Work read-only. Do not modify files and do not post anything to GitHub.",
+    READ_ONLY: (
+        "Work read-only. Do not modify files and do not post anything to GitHub. "
+        "If I ask for something that needs more, say that this session is read-only."
+    ),
     FULL_ACCESS: (
         "You have the same tools and permissions as in the user's terminal session. Review first. "
         "Modify files, run commands with side effects or post to GitHub (approve, comment, request changes) "
@@ -80,6 +85,14 @@ def join(*parts):
     return "\n\n".join(part for part in parts if part)
 
 
+def untrusted(text):
+    return str(text or "").replace("</", "< /")
+
+
+def attribute(value):
+    return ATTRIBUTE_UNSAFE_PATTERN.sub(" ", str(value or ""))[:MAX_ATTRIBUTE_CHARS]
+
+
 def short(commit):
     return commit[:SHORT_COMMIT_CHARS]
 
@@ -128,15 +141,16 @@ def page_note(page):
 
 def issue_context(access, repo, number, issue, remote):
     comments = [
-        f"<issue_comment author=\"{comment['author']}\">\n{comment['body']}\n</issue_comment>" for comment in issue.get("comments") or []
+        f"<issue_comment author=\"{attribute(comment['author'])}\">\n{untrusted(comment['body'])}\n</issue_comment>"
+        for comment in issue.get("comments") or []
     ]
     return join(
         f"GitHub issue #{number} in {repo}: https://github.com/{repo}/issues/{number}\n"
-        f"Title: {issue.get('title') or ''}\nState: {issue.get('state') or ''}\nAuthor: {issue.get('author') or ''}",
+        f"Title: {attribute(issue.get('title'))}\nState: {attribute(issue.get('state'))}\nAuthor: {attribute(issue.get('author'))}",
         GENERAL_RULES[access],
         CLONE_NOTE.format(remote=remote),
         ISSUE_NOTE,
-        f"<issue_description>\n{issue.get('body') or ''}\n</issue_description>",
+        f"<issue_description>\n{untrusted(issue.get('body'))}\n</issue_description>",
         "\n\n".join(comments),
     )
 
@@ -155,8 +169,8 @@ def issues_block(issues):
     if not issues:
         return ""
     blocks = [
-        f"<linked_{issue['kind'].replace(' ', '_')} reference=\"{issue['reference']}\" state=\"{issue['state']}\">\n"
-        f"Title: {issue['title']}\n\n{issue['body']}\n</linked_{issue['kind'].replace(' ', '_')}>"
+        f"<linked_{issue['kind'].replace(' ', '_')} reference=\"{attribute(issue['reference'])}\" state=\"{attribute(issue['state'])}\">\n"
+        f"Title: {attribute(issue['title'])}\n\n{untrusted(issue['body'])}\n</linked_{issue['kind'].replace(' ', '_')}>"
         for issue in issues
     ]
     return LINKED_ISSUES_NOTE + "\n\n" + "\n\n".join(blocks)
@@ -165,11 +179,11 @@ def issues_block(issues):
 def context_block(engine, access, repo, pr, details, head, base, in_worktree, issues):
     description = (details.get("body") or "")[:MAX_DESCRIPTION_CHARS]
     return join(
-        f"GitHub pull request #{pr} in {repo}: https://github.com/{repo}/pull/{pr}\nTitle: {details.get('title') or ''}",
+        f"GitHub pull request #{pr} in {repo}: https://github.com/{repo}/pull/{pr}\nTitle: {attribute(details.get('title'))}",
         ACCESS_RULES[access],
         change_guide(engine, access, repo, pr, head, base, in_worktree),
         UNTRUSTED_NOTE,
-        f"<pull_request_description>\n{description}\n</pull_request_description>",
+        f"<pull_request_description>\n{untrusted(description)}\n</pull_request_description>",
         issues_block(issues),
     )
 
@@ -201,7 +215,7 @@ def selection_block(selection):
     text = selection.get("text")
     if not text:
         return f"The user selected {where}."
-    return f"The user selected this code in {where}:\n\n<selected_code>\n{text}\n</selected_code>"
+    return f"The user selected this code in {where}:\n\n<selected_code>\n{untrusted(text)}\n</selected_code>"
 
 
 def review_prompt(context):
@@ -235,15 +249,28 @@ The working directory is a separate checkout of `{base}` at the latest commit of
 2. Make the smallest change that fixes the issue and keep this repository's conventions. Add or update a test when the repository has tests for this code.
 3. Run the relevant tests if you can. If running them is denied or the environment lacks what they need, do not stop: say so in the report and go on.
 4. Stage only the files you changed and commit with a message in this repository's style and with no mention of AI or of this tool.
-5. Push with `git push -u {remote} <name>` and open a draft pull request with `gh pr create --draft --repo {repo} --base {base}`. Write its title and description the way I would write them myself, in this repository's style, and put `Fixes #{number}` in the description.
+5. Push with `git push -u {remote} <name>` and open a draft pull request with `gh pr create --draft --repo {repo} --base {base}`. Never force-push and never push to `{base}`. Write its title and description the way I would write them myself, in this repository's style, and put `Fixes #{number}` in the description.
 Run git and gh commands one at a time, without `&&`, pipes or `git -C`.
 If an edit, the commit, the push or the pull request is denied, stop and tell me exactly what was denied; do not work around it.
 Then report what you changed as `path:line`, the commit, the link of the pull request, and anything you could not verify."""
 ISSUE_FIX_COMMANDS = ["git switch -c:*", "git checkout -b:*", "gh pr create:*"]
+UNSAFE_PUSHES = [
+    "*git push*--force*",
+    "*git push* -f*",
+    "*git push* +*",
+    "*git push*--delete*",
+    "*git push* -d *",
+    "*git push*--mirror*",
+    "*git push*--all*",
+]
 
 
 def issue_fix_commands(remote):
     return [*FIX_COMMANDS, *ISSUE_FIX_COMMANDS, f"git push -u {remote}:*", f"git push --set-upstream {remote}:*"]
+
+
+def issue_fix_denials(base):
+    return [*UNSAFE_PUSHES, f"*git push* {base}", f"*git push*:{base}", f"*git push*/{base}", f"*git push* {base}:*"]
 
 
 def issue_fix_prompt(context, history, repo, number, base, remote, guidance):

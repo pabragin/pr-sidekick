@@ -157,6 +157,7 @@ function recordChange(current, message) {
     chat.files = message.files
     chat.own = Boolean(message.own)
     chat.fixable = Boolean(message.fixable)
+    chat.access = message.access
     if (message.head) chat.latestHead = message.head
     if (message.head && REVIEWING_MODES.includes(current.mode)) chat.reviewHead = message.head
   })
@@ -171,6 +172,7 @@ function handleHostMessage(current, message) {
   else if (message.type === 'stage') append(key, { kind: 'stage', text: message.text })
   else if (message.type === 'text') appendText(current, message)
   else if (message.type === 'change') recordChange(current, message)
+  else if (message.type === 'access') updateChat(key, chat => (chat.access = message.access))
   else if (message.type === 'session') {
     updateChat(key, chat => {
       chat.sessionId = message.session_id
