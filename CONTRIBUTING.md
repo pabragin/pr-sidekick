@@ -44,7 +44,7 @@ Run the checks:
 ./tests/run.sh
 ```
 
-It needs only Python 3, Node.js 18 or newer and git. It checks the syntax, then runs the host tests (`tests/host/`, `unittest`) and the extension tests (`tests/extension/`, Node's own test runner). The same script runs on every pull request, on Linux and macOS.
+It needs only Python 3, Node.js 18 or newer and git. It checks the syntax, then runs the host tests (`tests/host/`, `unittest`) and the extension tests (`tests/extension/`, Node's own test runner). The same script runs on every pull request, on Linux.
 
 | What is covered | Where |
 |---|---|

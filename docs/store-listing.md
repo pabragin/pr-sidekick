@@ -25,23 +25,31 @@ After the first upload the dashboard shows the id of the item. Put it into `STOR
 ```text
 AI review bots read the diff. Your coding agent has read the whole repository, knows your rules and already runs on your machine. PR Sidekick puts it in a side panel on GitHub.
 
-Open a pull request and click once. Your own Claude Code, Codex or Cursor reviews it inside your local clone, in passes you can watch: correctness, security, tests. Every finding links to its line on the page and has its own buttons: copy it, post it as a comment, or fix it.
+Open a pull request and click once. The agent you already use in your terminal, for example Claude Code, reviews the pull request inside your local clone, in passes you can watch: correctness, security, tests. Every finding links to its line on the page and has its own buttons: copy it, post it as a comment, or fix it.
 
-WHAT IT DOES
-• Knows the code around the diff: the agent works in your local clone and checks who calls the changed function.
-• Follows your rules: CLAUDE.md, AGENTS.md and project memory work as in your terminal.
-• Acts when you say so: approve, request changes or post the review in one click. On your own pull request it commits the fix and pushes.
-• Works on issues: investigate one, post the answer, or open a draft pull request that fixes it.
-• Keeps up: new commits get a review of only what changed, and Check CI says whether a failing check is your change or a flaky test.
-• Three agents: when one hits its limit you continue with another, and it gets the conversation so far.
+What it does
 
-BEFORE YOU INSTALL
-This extension needs a small local program and at least one coding agent on your computer. After adding the extension, open the panel on any GitHub page: it shows the commands to run in a terminal, written for macOS or Linux, each with a Copy button. Later updates of the local program are one click in the panel. You need macOS or Linux, git, Python 3, the GitHub CLI signed in, and Claude Code, Codex or the Cursor CLI.
+It knows the code around the diff. The agent works in your local clone, so it can check who calls the changed function.
 
-PRIVACY AND SAFETY
-There is no server, no API key and no account to create. The extension talks only to the local program on your computer, and the agent uses the subscription you already have. The agent runs with your own permissions, so use it on pull requests and issues you trust, or turn on the read-only "Isolated worktree" mode.
+It follows your rules. The instruction files and project memory of your agent work as they do in your terminal.
 
-Free and source-available: https://github.com/pabragin/pr-sidekick
+It acts when you say so. You can approve, request changes or post the review in one click. On your own pull request it commits the fix and pushes.
+
+It works on issues. You can investigate an issue, post the answer, or open a draft pull request that fixes it.
+
+It keeps up. New commits get a review of only what changed, and a check of the build says whether a failure comes from your change or from a flaky test.
+
+You can switch agents. When one reaches its limit you continue with another, and it gets the conversation so far.
+
+Before you install
+
+This extension needs a small local program and a coding agent on your computer, and it works on macOS and Linux. After adding the extension, open the panel on any GitHub page. It shows the commands to run in a terminal for your system, each with a Copy button, and checks that everything is in place. Later updates of the local program are one click in the panel.
+
+Privacy and safety
+
+There is no server, no API key and no account to create. The extension talks only to the local program on your computer, and the agent uses the subscription you already have. The agent runs with your own permissions, so use it on pull requests and issues you trust, or turn on the read-only isolated mode.
+
+Free, with the source on GitHub: https://github.com/pabragin/pr-sidekick
 ```
 
 ## Pictures
