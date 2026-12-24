@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "PR Sidekick",
+  "version": "0.1.0",
+  "description": "Review the open GitHub pull request with your local coding agent (Claude Code or Codex) in the matching project folder.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "nativeMessaging",
+    "sidePanel",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://github.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "PR Sidekick",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://github.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3GHd+SUJ5LNsGIbcddMToHMd71+DdGYqowj4Emu0aRt+IPMxKF7GLxvzUkSoiSBs8yUrzSrBUuY48abTNkCRlO08e2oyrFDJL2+MBMv9Sx5L56mVw5wum4eDqvS4c2wayzKmN7i4JMe3Whtgh8lApFuZwHfrdX0vYdfJx7c4bzS5CqzDsi+a6zXirodZIpsNuwa9OlgI3zFrr2RfSN5+mdyCUKfd0pAPCHETpMIDFWxKbDR4SLYKv4lfQ/CIfLXyc/AcKdt7hBNxEg6Xli1ortMz7l1RiPEEnrKtPXfbjTfXkcebdPkdzkmuM8zuDb8+Kd8EKyw3ENxEfE7cD2n+1wIDAQAB"
+}

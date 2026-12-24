@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>PR Sidekick</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header>
+      <svg class="mark" viewBox="0 0 128 128" aria-hidden="true">
+        <path d="M29 34a11 11 0 1 0 22 0a11 11 0 1 0-22 0M29 96a11 11 0 1 0 22 0a11 11 0 1 0-22 0M77 96a11 11 0 1 0 22 0a11 11 0 1 0-22 0M40 45v40M88 85V62q0-16-16-16h-8M73 35 62 46l11 11" />
+      </svg>
+      <span id="pr-label"></span>
+      <button id="new-review" class="btn btn-sm" type="button" hidden>New review</button>
+    </header>
+    <main id="scroll">
+      <section id="empty">
+        <svg class="mark large" viewBox="0 0 128 128" aria-hidden="true">
+          <path d="M29 34a11 11 0 1 0 22 0a11 11 0 1 0-22 0M29 96a11 11 0 1 0 22 0a11 11 0 1 0-22 0M77 96a11 11 0 1 0 22 0a11 11 0 1 0-22 0M40 45v40M88 85V62q0-16-16-16h-8M73 35 62 46l11 11" />
+        </svg>
+        <h1 id="empty-title"></h1>
+        <p id="empty-text"></p>
+        <button id="review-button" class="btn btn-primary" type="button" hidden></button>
+      </section>
+      <div id="transcript"></div>
+      <div id="working" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="working-label"></span>
+        <span id="working-timer"></span>
+      </div>
+      <div id="actions" hidden></div>
+    </main>
+    <footer>
+      <div class="composer">
+        <textarea id="input" rows="1"></textarea>
+        <div class="composer-row">
+          <select id="model" aria-label="Model"></select>
+          <button id="send-button" class="btn btn-sm btn-primary" type="button" aria-label="Send">
+            <span class="label-send">Send</span>
+            <span class="label-stop">Stop</span>
+          </button>
+        </div>
+      </div>
+      <p id="footnote"></p>
+    </footer>
+    <script src="shared.js"></script>
+    <script src="vendor/markdown-it.min.js"></script>
+    <script src="vendor/purify.min.js"></script>
+    <script src="markdown.js"></script>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

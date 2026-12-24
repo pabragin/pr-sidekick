@@ -1,0 +1,35 @@
+#pr-sidekick-button {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2147483000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--button-default-borderColor-rest, #d1d9e0);
+  border-radius: var(--borderRadius-medium, 6px);
+  background: var(--button-default-bgColor-rest, #f6f8fa);
+  color: var(--fgColor-default, #1f2328);
+  font: 500 14px/20px var(--fontStack-sansSerif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif);
+  box-shadow: var(--shadow-floating-small, 0 6px 18px rgba(37, 41, 46, 0.12));
+  cursor: pointer;
+}
+
+#pr-sidekick-button svg {
+  display: block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--fgColor-muted, #59636e);
+}
+
+#pr-sidekick-button:hover {
+  background: var(--button-default-bgColor-hover, #eff2f5);
+}
+
+#pr-sidekick-button:focus-visible {
+  outline: 2px solid var(--fgColor-accent, #0969da);
+  outline-offset: 2px;
+}
