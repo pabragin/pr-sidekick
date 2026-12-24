@@ -20,16 +20,25 @@ MAX_SELECTION_CHARS = 20_000
 SECONDS_PER_DAY = 24 * 60 * 60
 RETENTION_DAYS = 7
 MAX_WORKTREES = 20
+MAX_LINKED_ISSUES = 5
+MAX_ISSUE_CHARS = 6_000
+MAX_ISSUE_BODY_CHARS = 20_000
+MAX_ISSUE_COMMENTS = 30
 REF_NAMESPACE = "refs/pr-sidekick"
 WORKTREE_ROOT = os.path.join(os.path.expanduser("~"), ".pr-sidekick", "worktrees")
-WORKTREE_NAME_PATTERN = re.compile(r"^(?:pr|fix)-(\d+)$")
+WORKTREE_NAME_PATTERN = re.compile(r"^(?:pr|fix|issue)-(\d+)$")
 REVIEW_WORKTREE = "pr"
 FIX_WORKTREE = "fix"
+ISSUE_WORKTREE = "issue"
 SAFE_GIT_OPTIONS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 REMOTE_PATTERN = re.compile(r"github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
 BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9._/-]{1,250}$")
 ANCHOR_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+ISSUE_REFERENCE_PATTERN = re.compile(r"(?:(?<![\w/&])#|github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/)(\d+)")
+REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+REMOTE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+DEFAULT_REMOTE = "origin"
 OLD_SIDE = "L"
 NEW_SIDE = "R"
 
@@ -105,20 +114,54 @@ def build_index(environment, config):
     clones = {}
     worktrees = {}
     for path, is_clone in checkouts:
-        try:
-            remote = git(environment, path, "config", "--get", "remote.origin.url").stdout.strip()
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        match = REMOTE_PATTERN.search(remote)
-        if match:
-            target = clones if is_clone else worktrees
-            target.setdefault(f"{match.group(1)}/{match.group(2)}".lower(), []).append(path)
+        target = clones if is_clone else worktrees
+        for repo, name in remotes(environment, path).items():
+            paths = target.setdefault(repo, [])
+            if name == DEFAULT_REMOTE:
+                paths.insert(0, path)
+            else:
+                paths.append(path)
     index = {repo: clones.get(repo) or worktrees[repo] for repo in {*clones, *worktrees}}
     for repo, path in (config.get("repos") or {}).items():
         expanded = os.path.expanduser(str(path))
         if os.path.exists(os.path.join(expanded, ".git")):
             index[repo.lower()] = [expanded]
     return index
+
+
+def remotes(environment, path):
+    try:
+        listed = git(environment, path, "config", "--get-regexp", r"^remote\..*\.url$").stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    found = {}
+    for line in listed.splitlines():
+        key, _, url = line.partition(" ")
+        match = REMOTE_PATTERN.search(url.strip())
+        name = key[len("remote.") : -len(".url")]
+        if not match or not REMOTE_NAME_PATTERN.match(name):
+            continue
+        repo = f"{match.group(1)}/{match.group(2)}".lower()
+        if repo not in found or name == DEFAULT_REMOTE:
+            found[repo] = name
+    return found
+
+
+def remote_for(environment, path, repo):
+    return remotes(environment, path).get(repo.lower(), DEFAULT_REMOTE)
+
+
+def default_branch(environment, repo):
+    viewed = run_gh(environment, ["repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"])
+    name = viewed.stdout.strip() if viewed is not None and viewed.returncode == 0 else ""
+    if not is_safe_branch(name):
+        raise ValueError(f"The default branch of {repo} could not be read")
+    return name
+
+
+def fetch_branch(environment, path, remote, branch):
+    checked_git(environment, path, "fetch", "--no-tags", remote, f"refs/heads/{branch}", timeout=FETCH_TIMEOUT_SECONDS)
+    return checked_git(environment, path, "rev-parse", "FETCH_HEAD^{commit}")
 
 
 def current_branch(environment, path):
@@ -135,7 +178,9 @@ def run_gh(environment, arguments, cwd=None, timeout=GH_TIMEOUT_SECONDS):
         return None
 
 
-def pull_request_details(environment, repo, pr, fields="title,body,baseRefName,headRefName,headRefOid,isCrossRepository,author"):
+def pull_request_details(
+    environment, repo, pr, fields="title,body,baseRefName,headRefName,headRefOid,isCrossRepository,author,closingIssuesReferences"
+):
     viewed = run_gh(environment, ["pr", "view", str(pr), "--repo", repo, "--json", fields])
     if viewed is None or viewed.returncode != 0:
         return {}
@@ -143,6 +188,44 @@ def pull_request_details(environment, repo, pr, fields="title,body,baseRefName,h
         return json.loads(viewed.stdout)
     except ValueError:
         return {}
+
+
+def issue_references(repo, pr, details):
+    references = []
+    for issue in details.get("closingIssuesReferences") or []:
+        repository = issue.get("repository") or {}
+        owner = (repository.get("owner") or {}).get("login")
+        if owner and repository.get("name") and issue.get("number"):
+            references.append((f"{owner}/{repository['name']}", int(issue["number"])))
+    for match in ISSUE_REFERENCE_PATTERN.finditer(str(details.get("body") or "")):
+        references.append((match.group(1) or repo, int(match.group(2))))
+    unique = []
+    for reference in references:
+        if reference != (repo, pr) and reference not in unique and REPOSITORY_PATTERN.match(reference[0]):
+            unique.append(reference)
+    return unique[:MAX_LINKED_ISSUES]
+
+
+def linked_issues(environment, repo, pr, details):
+    issues = []
+    for issue_repo, number in issue_references(repo, pr, details):
+        viewed = run_gh(environment, ["api", f"repos/{issue_repo}/issues/{number}"])
+        if viewed is None or viewed.returncode != 0:
+            continue
+        try:
+            issue = json.loads(viewed.stdout)
+        except ValueError:
+            continue
+        issues.append(
+            {
+                "reference": f"{issue_repo}#{number}",
+                "kind": "pull request" if issue.get("pull_request") else "issue",
+                "state": str(issue.get("state") or ""),
+                "title": str(issue.get("title") or ""),
+                "body": str(issue.get("body") or "")[:MAX_ISSUE_CHARS],
+            }
+        )
+    return issues
 
 
 def head_ref(pr):
@@ -160,13 +243,13 @@ def resolve_refs(environment, path, pr, with_base):
     return head, as_commit(git(environment, path, "merge-base", base_ref(pr), head_ref(pr)).stdout)
 
 
-def fetch_pull_request(environment, path, pr, base_branch):
+def fetch_pull_request(environment, path, pr, base_branch, remote=DEFAULT_REMOTE):
     refspecs = [f"+pull/{pr}/head:{head_ref(pr)}"]
     with_base = is_safe_branch(base_branch)
     if with_base:
         refspecs.append(f"+refs/heads/{base_branch}:{base_ref(pr)}")
     try:
-        fetched = git(environment, path, "fetch", "--no-tags", "origin", *refspecs, timeout=FETCH_TIMEOUT_SECONDS)
+        fetched = git(environment, path, "fetch", "--no-tags", remote, *refspecs, timeout=FETCH_TIMEOUT_SECONDS)
         if fetched.returncode != 0:
             return None, None
         return resolve_refs(environment, path, pr, with_base)
@@ -200,6 +283,43 @@ def changed_files(environment, path, base, head):
     if listed.returncode != 0:
         return []
     return [name for name in listed.stdout.split("\0") if name][:MAX_CHANGED_FILES]
+
+
+def issue_details(environment, repo, number):
+    viewed = run_gh(environment, ["api", f"repos/{repo}/issues/{number}"])
+    listed = run_gh(environment, ["api", f"repos/{repo}/issues/{number}/comments?per_page={MAX_ISSUE_COMMENTS}"])
+    try:
+        issue = json.loads(viewed.stdout) if viewed is not None and viewed.returncode == 0 else {}
+        comments = json.loads(listed.stdout) if listed is not None and listed.returncode == 0 else []
+    except ValueError:
+        return {}
+    if not isinstance(issue, dict) or not isinstance(comments, list):
+        return {}
+    return {
+        "title": str(issue.get("title") or ""),
+        "state": str(issue.get("state") or ""),
+        "author": str((issue.get("user") or {}).get("login") or ""),
+        "body": str(issue.get("body") or "")[:MAX_ISSUE_BODY_CHARS],
+        "comments": [
+            {"author": str((comment.get("user") or {}).get("login") or ""), "body": str(comment.get("body") or "")[:MAX_ISSUE_CHARS]}
+            for comment in comments
+            if isinstance(comment, dict)
+        ],
+    }
+
+
+def locate_file(environment, path, pr, cited):
+    wanted = cited.lstrip("./")
+    head = (stored_refs(environment, path, pr)[0] if pr else None) or "HEAD"
+    if not wanted:
+        return None
+    try:
+        listed = git(environment, path, "ls-tree", "-r", "--name-only", "-z", head, timeout=GH_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    names = [name for name in listed.stdout.split("\0") if name]
+    matches = [name for name in names if name == wanted or name.endswith(f"/{wanted}") or wanted.endswith(f"/{name}")]
+    return min(matches, key=len) if matches else None
 
 
 def file_anchor(path):

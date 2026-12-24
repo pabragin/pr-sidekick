@@ -9,6 +9,7 @@
   --fg-muted: #59636e;
   --accent: #0969da;
   --accent-muted: #0969da4d;
+  --accent-subtle: #ddf4ff;
   --neutral-muted: #818b981f;
   --success: #1a7f37;
   --success-emphasis: #1f883d;
@@ -41,6 +42,7 @@
     --fg-muted: #9198a1;
     --accent: #4493f8;
     --accent-muted: #4493f866;
+    --accent-subtle: #388bfd26;
     --neutral-muted: #656c7633;
     --success: #3fb950;
     --success-emphasis: #238636;
@@ -506,7 +508,22 @@ details.steps.done .steps-status {
   cursor: pointer;
 }
 
-.markdown a.file-link::after {
+.markdown a.file-link.in-pr code {
+  background: var(--accent-subtle);
+  font-weight: 600;
+}
+
+.markdown a.file-link.external,
+.markdown a.file-link.external code {
+  color: var(--fg-muted);
+}
+
+.markdown a.file-link.external code {
+  border: 1px dashed var(--border);
+  background: transparent;
+}
+
+.markdown a.file-link.external::after {
   content: '↗';
   margin-left: 2px;
   font-size: 11px;

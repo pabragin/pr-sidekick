@@ -2,7 +2,8 @@ const MODEL_SEARCH_THRESHOLD = 8
 const MAX_RECENT_MODELS = 4
 const COPIED_LABEL_MS = 1500
 const STATE_LABELS = { ready: 'Ready', not_signed_in: 'Not signed in', not_installed: 'Not installed' }
-const WORKTREE_HINT = 'Reviews and questions run read-only in a separate checkout of the pull request head. Posting to GitHub still runs in your clone.'
+const WORKTREE_HINT =
+  'Reviews and questions run read-only: on a pull request in a separate checkout of its head, on issues and code pages in your clone. Posting to GitHub still runs in your clone.'
 
 const menus = {
   agent: document.getElementById('agent-menu'),

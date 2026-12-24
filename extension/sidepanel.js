@@ -37,6 +37,48 @@ const FILES_STARTER = {
     'Which changed files deserve my attention first? Rank the files of this pull request by how much they matter for reviewing it: core logic, behaviour changes, security, data and public API first. Leave out lockfiles, generated code, snapshots, formatting-only changes and plain renames. Answer with a numbered list and nothing else: each item is the path with the line of the hunk that matters most, written as `path:line`, then one short sentence on why it matters.',
 }
 const CI_LABEL = 'Check CI'
+const COMMENT_WORDING = 'Write it the way I would write it myself, in the language of this issue, with no mention of AI or of this tool.'
+const ISSUE_FIX_LABEL = 'Fix and open a draft PR'
+const ISSUE_ACTIONS = [
+  {
+    label: 'Post comment',
+    variant: '',
+    posts: true,
+    prompt: `Post what you found as one comment on this issue on GitHub: what the cause is, where it is in the code and what you suggest. ${COMMENT_WORDING} Then give me the link.`,
+  },
+  {
+    label: 'Draft comment first',
+    variant: 'btn-invisible',
+    posts: false,
+    prompt: `Show me the exact text of the comment you would post on this issue. ${COMMENT_WORDING} Do not post anything yet.`,
+  },
+  {
+    label: 'Plan the fix',
+    variant: '',
+    posts: false,
+    prompt: 'Write a short plan for fixing this issue: the files and functions to change as `path:line`, the change in each, the tests to add, and the risks. Do not change anything yet.',
+  },
+]
+const RELATED_STARTER = {
+  label: 'Find related issues',
+  prompt:
+    'Search this repository on GitHub for issues and pull requests related to this one, open or closed: the same symptom or the same code. List each with its number, state and one line on how it relates, and say whether this issue looks like a duplicate.',
+}
+const PAGE_STARTER = {
+  label: 'Explain this page',
+  prompt: 'Explain what I am looking at on this page: what this code or folder is for, how it is used by the rest of the repository, and what is worth knowing before changing it.',
+}
+const LOCAL_NOTE = 'Runs in your local clone, with the project instructions and memory.'
+const EMPTY_TEXTS = {
+  pr: {
+    title: 'Review this pull request?',
+    text: `${LOCAL_NOTE} On your own pull request it can also fix what it finds.`,
+    placeholder: 'Ask about this pull request',
+  },
+  issue: { title: 'Look into this issue?', text: `${LOCAL_NOTE} The agent reads the issue and its comments.`, placeholder: 'Ask about this issue' },
+  repo: { title: 'Ask about this repository', text: `${LOCAL_NOTE} The agent knows which page you are on.`, placeholder: 'Ask about this repository' },
+  none: { title: 'Nothing to look at here', text: 'Open a repository, an issue or a pull request on GitHub.', placeholder: '' },
+}
 const FINDING_MODES = ['review', 'update']
 const COPIED_MS = 1500
 const OWN_PR_HIDDEN_ACTIONS = ['Approve', 'Request changes']
@@ -331,8 +373,34 @@ function findingActions(entry, index, item, number) {
   return row
 }
 
+function shortPath(files, file) {
+  const parts = file.split('/')
+  const name = parts[parts.length - 1]
+  const shared = files.filter(other => other.split('/').pop() === name).length > 1
+  return shared && parts.length > 1 ? parts.slice(-2).join('/') : name
+}
+
+function decorateFileLinks(container) {
+  const files = (view.chat && view.chat.files) || []
+  for (const link of container.querySelectorAll('a.file-link')) {
+    const { path, line, endLine } = link.dataset
+    const changed = changedFile(files, path)
+    const lines = endLine !== line ? `${line}-${endLine}` : line
+    if (changed) {
+      link.classList.add('in-pr')
+      link.title = `${changed}:${lines}\nShow in this pull request`
+      ;(link.querySelector('code') || link).textContent = `${shortPath(files, changed)}:${lines}`
+    } else if (files.length || pageKind() !== PULL_REQUEST) {
+      link.classList.add('external')
+      const note = pageKind() === PULL_REQUEST ? 'Not changed in this pull request: opens in a new tab' : 'Opens on GitHub in a new tab'
+      link.title = `${path}:${lines}\n${note}`
+    }
+  }
+}
+
 function renderAnswer(entry, index) {
   const container = renderMarkdown(entry.text)
+  decorateFileLinks(container)
   if (!FINDING_MODES.includes(entry.mode)) return container
   container.querySelectorAll(':scope > ol > li[data-lines]').forEach((item, position) => {
     item.append(findingActions(entry, index, item, position + 1))
@@ -411,14 +479,17 @@ function renderTranscript() {
   if (stick || fresh) scroll.scrollTop = scroll.scrollHeight
 }
 
+function pageKind() {
+  return view.pr ? view.pr.kind : null
+}
+
 function renderEmpty() {
   resetTranscript()
   elements.working.hidden = true
-  elements.emptyTitle.textContent = view.pr ? 'Review this pull request?' : 'No pull request here'
-  elements.emptyText.textContent = view.pr
-    ? 'Runs in your local clone, with the project instructions and memory. On your own pull request it can also fix what it finds.'
-    : 'Open a pull request on GitHub to review it.'
-  elements.review.textContent = view.pr ? `Review ${view.pr.label}` : ''
+  const texts = EMPTY_TEXTS[pageKind()] || EMPTY_TEXTS.none
+  elements.emptyTitle.textContent = texts.title
+  elements.emptyText.textContent = texts.text
+  elements.review.textContent = pageKind() === PULL_REQUEST ? `Review ${view.pr.label}` : ''
 }
 
 function isStale() {
@@ -440,15 +511,16 @@ function syncControls() {
   const enabled = Boolean(view.pr)
   const engine = currentEngine()
   elements.input.disabled = !enabled
-  if (!view.pr) elements.input.placeholder = 'Open a pull request on GitHub'
-  else elements.input.placeholder = hasEntries() ? 'Reply…' : 'Ask about this pull request'
+  if (!view.pr) elements.input.placeholder = 'Open a repository, issue or pull request on GitHub'
+  else elements.input.placeholder = hasEntries() ? 'Reply…' : EMPTY_TEXTS[pageKind()].placeholder
   elements.send.disabled = !enabled || (!running && !elements.input.value.trim())
   elements.send.classList.toggle('stop', running)
   elements.send.setAttribute('aria-label', running ? 'Stop' : 'Send')
   setPickerDisabled(running)
   const lastEntry = view.chat && view.chat.entries[view.chat.entries.length - 1]
   const reviewed = Boolean(lastEntry && lastEntry.completed && view.chat.hasReview)
-  const showActions = reviewed && !running && Boolean(view.pr)
+  const answered = Boolean(lastEntry && lastEntry.completed)
+  const showActions = !running && (pageKind() === PULL_REQUEST ? reviewed : pageKind() === ISSUE && answered)
   elements.actions.hidden = !showActions
   const posted = (view.chat && view.chat.posted) || []
   for (const button of document.querySelectorAll('[data-posts]')) button.disabled = Boolean(engine.readonly) || running
@@ -457,14 +529,19 @@ function syncControls() {
   }
   const fixable = Boolean(view.chat && view.chat.fixable)
   const own = Boolean(view.chat && view.chat.own)
-  for (const button of document.querySelectorAll('.finding-fix, [data-fix-all]')) button.hidden = !fixable
+  for (const button of elements.transcript.querySelectorAll('.finding-fix')) button.hidden = !fixable
   for (const button of elements.transcript.querySelectorAll('.finding-fix-prompt')) button.hidden = fixable
-  for (const button of elements.actions.querySelectorAll('[data-reviewer]')) button.hidden = own
+  for (const button of elements.actions.querySelectorAll('button')) {
+    const { kind, reviewer, fixAll } = button.dataset
+    button.hidden = kind !== pageKind() || (Boolean(reviewer) && own) || (Boolean(fixAll) && !fixable)
+  }
   elements.actionsNote.hidden = !showActions || !engine.readonly
-  elements.actionsNote.textContent = `${engine.label} runs read-only here. Pick another agent to post the review; it gets this conversation as context.`
+  elements.actionsNote.textContent = `${engine.label} runs read-only here. Pick another agent to post or fix; it gets this conversation as context.`
   elements.newReview.hidden = !hasEntries() || running
-  elements.review.hidden = !view.pr
+  elements.newReview.textContent = pageKind() === PULL_REQUEST ? 'New review' : 'New chat'
+  elements.review.hidden = pageKind() !== PULL_REQUEST
   elements.starters.hidden = !view.pr
+  for (const button of elements.starters.querySelectorAll('[data-kind]')) button.hidden = button.dataset.kind !== pageKind()
 }
 
 function render() {
@@ -501,7 +578,7 @@ function checkHead() {
 
 async function refreshActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  const pullRequest = parsePullRequest(tab && tab.url)
+  const pullRequest = parsePage(tab && tab.url)
   const sameTab = Boolean(tab) && tab.id === view.tabId
   view.tabId = tab ? tab.id : null
   view.url = tab ? tab.url : null
@@ -519,7 +596,12 @@ async function refreshActiveTab() {
 
 function start(request) {
   if (!view.pr || isRunning()) return
-  chrome.runtime.sendMessage({ type: 'start', url: view.url, tabId: view.tabId, request })
+  chrome.runtime.sendMessage({ type: 'start', url: view.url, tabId: view.tabId, request: { ...request, page: view.url } })
+}
+
+function startOver() {
+  if (pageKind() === PULL_REQUEST) start({ mode: 'review' })
+  else chrome.runtime.sendMessage({ type: 'forget', key: view.pr.key })
 }
 
 function submitInput() {
@@ -541,10 +623,26 @@ function resizeInput() {
   elements.input.style.height = `${elements.input.scrollHeight}px`
 }
 
-function sendReveal(tabId, reveal, attempt = 0) {
-  chrome.tabs.sendMessage(tabId, reveal).catch(() => {
-    if (attempt < REVEAL_RETRIES) setTimeout(() => sendReveal(tabId, reveal, attempt + 1), REVEAL_RETRY_MS)
-  })
+function changedFile(files, path) {
+  const cited = path.replace(/^\.?\//, '')
+  if (files.includes(cited)) return cited
+  return files.find(file => file.endsWith(`/${cited}`)) || files.find(file => cited.endsWith(`/${file}`)) || null
+}
+
+async function injectPageScript(tabId) {
+  await chrome.scripting.insertCSS({ target: { tabId }, files: ['content.css'] }).catch(() => {})
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] }).catch(() => {})
+}
+
+async function sendReveal(tabId, reveal, attempt = 0) {
+  try {
+    const result = await chrome.tabs.sendMessage(tabId, reveal)
+    if (!result || !result.found) chrome.tabs.update(tabId, { url: `${reveal.page}#diff-${reveal.anchor}R${reveal.line}` })
+  } catch (error) {
+    if (attempt >= REVEAL_RETRIES) return
+    if (attempt === 1) await injectPageScript(tabId)
+    setTimeout(() => sendReveal(tabId, reveal, attempt + 1), REVEAL_RETRY_MS)
+  }
 }
 
 async function openFile(path, line, endLine) {
@@ -552,25 +650,33 @@ async function openFile(path, line, endLine) {
   const { repo, number } = view.pr
   const files = (view.chat && view.chat.files) || []
   const head = view.chat && view.chat.head
-  if (files.length && !files.includes(path) && head) {
-    const encoded = path.split('/').map(encodeURIComponent).join('/')
+  const changed = changedFile(files, path)
+  const outside = pageKind() !== PULL_REQUEST || (files.length && !changed && head)
+  if (outside) {
+    const folder = view.chat && view.chat.folder
+    const located = await chrome.runtime.sendMessage({ type: 'locate', url: view.url, folder, file: path }).catch(() => null)
+    const encoded = (located || path).split('/').map(encodeURIComponent).join('/')
     const lines = endLine > line ? `L${line}-L${endLine}` : `L${line}`
-    chrome.tabs.create({ url: `https://github.com/${repo}/blob/${head}/${encoded}#${lines}` })
+    const commit = pageKind() === PULL_REQUEST ? head : 'HEAD'
+    chrome.tabs.create({ url: `https://github.com/${repo}/blob/${commit}/${encoded}#${lines}` })
     return
   }
-  const anchor = await sha256(path)
-  const reveal = { type: 'reveal', anchor, line, endLine }
-  if (DIFF_PAGE_PATTERN.test(view.url || '')) {
+  const anchor = await sha256(changed || path)
+  const onDiff = (view.url || '').match(DIFF_PAGE_PATTERN)
+  const page = onDiff ? onDiff[1] : `https://github.com/${repo}/pull/${number}/files`
+  const reveal = { type: 'reveal', anchor, line, endLine, page }
+  if (onDiff) {
     sendReveal(view.tabId, reveal)
     return
   }
   view.pendingReveal = reveal
-  chrome.tabs.update(view.tabId, { url: `https://github.com/${repo}/pull/${number}/files#diff-${anchor}R${line}` })
+  chrome.tabs.update(view.tabId, { url: `${page}#diff-${anchor}R${line}` })
 }
 
-function addAction(container, label, variant, request, posts) {
+function addAction(container, label, variant, request, posts, kind) {
   const button = element('button', `btn btn-sm ${variant}`.trim(), label)
   button.type = 'button'
+  if (kind) button.dataset.kind = kind
   if (posts) button.dataset.posts = 'true'
   if (OWN_PR_HIDDEN_ACTIONS.includes(label)) button.dataset.reviewer = 'true'
   if (label === FIX_ALL_LABEL) button.dataset.fixAll = 'true'
@@ -579,7 +685,7 @@ function addAction(container, label, variant, request, posts) {
 }
 
 elements.review.addEventListener('click', () => start({ mode: 'review' }))
-elements.newReview.addEventListener('click', () => start({ mode: 'review' }))
+elements.newReview.addEventListener('click', startOver)
 elements.staleReview.addEventListener('click', () => start({ mode: 'update', since: view.chat.reviewHead }))
 elements.send.addEventListener('click', submitInput)
 elements.input.addEventListener('input', () => {
@@ -601,12 +707,21 @@ elements.transcript.addEventListener('click', event => {
 
 for (const action of REVIEW_ACTIONS) {
   const posts = action.label !== 'Draft review first'
-  addAction(elements.actions, action.label, action.variant, { mode: 'ask', text: action.prompt, label: action.label, action: posts }, posts)
+  const request = { mode: 'ask', text: action.prompt, label: action.label, action: posts }
+  addAction(elements.actions, action.label, action.variant, request, posts, PULL_REQUEST)
 }
-addAction(elements.actions, FIX_ALL_LABEL, 'btn-primary', { mode: 'fix', text: '', label: FIX_ALL_LABEL, action: true }, true)
-addAction(elements.actions, CI_LABEL, '', { mode: 'ci' }, false)
-addAction(elements.starters, FILES_STARTER.label, '', { mode: 'ask', text: FILES_STARTER.prompt, label: FILES_STARTER.label }, false)
-addAction(elements.starters, CI_LABEL, '', { mode: 'ci' }, false)
+addAction(elements.actions, FIX_ALL_LABEL, 'btn-primary', { mode: 'fix', text: '', label: FIX_ALL_LABEL, action: true }, true, PULL_REQUEST)
+addAction(elements.actions, CI_LABEL, '', { mode: 'ci' }, false, PULL_REQUEST)
+addAction(elements.actions, ISSUE_FIX_LABEL, 'btn-primary', { mode: 'fix', text: '', label: ISSUE_FIX_LABEL, action: true }, true, ISSUE)
+for (const action of ISSUE_ACTIONS) {
+  const request = { mode: 'ask', text: action.prompt, label: action.label, action: action.posts }
+  addAction(elements.actions, action.label, action.variant, request, action.posts, ISSUE)
+}
+addAction(elements.starters, FILES_STARTER.label, '', { mode: 'ask', text: FILES_STARTER.prompt, label: FILES_STARTER.label }, false, PULL_REQUEST)
+addAction(elements.starters, CI_LABEL, '', { mode: 'ci' }, false, PULL_REQUEST)
+addAction(elements.starters, INVESTIGATE_LABEL, 'btn-primary', { mode: 'ask', text: INVESTIGATE_PROMPT, label: INVESTIGATE_LABEL }, false, ISSUE)
+addAction(elements.starters, RELATED_STARTER.label, '', { mode: 'ask', text: RELATED_STARTER.prompt, label: RELATED_STARTER.label }, false, ISSUE)
+addAction(elements.starters, PAGE_STARTER.label, '', { mode: 'ask', text: PAGE_STARTER.prompt, label: PAGE_STARTER.label }, false, REPOSITORY)
 
 chrome.tabs.onActivated.addListener(refreshActiveTab)
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {

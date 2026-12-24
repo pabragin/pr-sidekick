@@ -18,11 +18,12 @@ STATUS_TIMEOUT_SECONDS = 20
 PROBE_TIMEOUT_SECONDS = 20
 STDERR_TAIL_CHARS = 2_000
 MAX_STEP_CHARS = 120
+MODEL_FIELDS = 3
 READY = "ready"
 NOT_INSTALLED = "not_installed"
 NOT_SIGNED_IN = "not_signed_in"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_CACHE_SECONDS = 24 * 60 * 60
+MODEL_CACHE_SECONDS = 6 * 60 * 60
 NOT_SIGNED_IN_PATTERN = re.compile(r"not logged in|not authenticated|not signed in", re.IGNORECASE)
 MODE_FLAG_PATTERN = re.compile(r"--mode(?![A-Za-z0-9-])")
 
@@ -103,10 +104,38 @@ class Engine:
     def signed_in(self, executable, environment):
         return not NOT_SIGNED_IN_PATTERN.search(output_of([executable, *self.status_arguments], environment))
 
-    def model_list(self, config, environment, ready):
-        return self.models
+    def model_cache_path(self):
+        return os.path.join(BASE_DIR, f"models-{self.id}.json")
 
-    def describe(self, config, environment):
+    def cached_models(self):
+        try:
+            with open(self.model_cache_path()) as cache_file:
+                cache = json.load(cache_file)
+            return cache["at"], [tuple(str(part) for part in model) for model in cache["models"] if len(model) == MODEL_FIELDS]
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0, []
+
+    def remember_models(self, models):
+        try:
+            with open(self.model_cache_path(), "w") as cache_file:
+                json.dump({"at": time.time(), "models": models}, cache_file)
+        except OSError:
+            pass
+
+    def probe_models(self, config, environment):
+        return []
+
+    def model_list(self, config, environment, ready, refresh):
+        cached_at, models = self.cached_models()
+        if ready and (refresh or time.time() - cached_at > MODEL_CACHE_SECONDS):
+            probed = self.probe_models(config, environment)
+            if probed:
+                models = probed
+                self.remember_models(models)
+        listed = {model_id for model_id, _, _ in models}
+        return [*[model for model in self.models if model[0] not in listed], *models]
+
+    def describe(self, config, environment, refresh=False):
         executable = self.executable(config)
         if not executable:
             state, fix = NOT_INSTALLED, [self.install_step, self.sign_in_step]
@@ -125,7 +154,7 @@ class Engine:
             "fix": fix,
             "models": [
                 {"id": model_id, "label": label, "description": description}
-                for model_id, label, description in [*self.model_list(config, environment, state == READY), *extra]
+                for model_id, label, description in [*self.model_list(config, environment, state == READY, refresh), *extra]
             ],
         }
 
@@ -204,6 +233,36 @@ class ClaudeEngine(Engine):
             return json.loads(output_of([executable, *self.status_arguments], environment)).get("loggedIn") is not False
         except (ValueError, AttributeError):
             return True
+
+    def probe_models(self, config, environment):
+        command = [self.executable(config), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        with tempfile.TemporaryDirectory() as directory:
+            process = spawn(command, directory, environment)
+            timer = threading.Timer(PROBE_TIMEOUT_SECONDS, kill_group, args=(process,))
+            timer.start()
+            try:
+                request = {"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}}
+                process.stdin.write(json.dumps(request) + "\n")
+                process.stdin.flush()
+                for line in process.stdout:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if event.get("type") != "control_response":
+                        continue
+                    offered = ((event.get("response") or {}).get("response") or {}).get("models") or []
+                    return [
+                        (str(model["value"]), str(model.get("displayName") or model["value"]), str(model.get("description") or ""))
+                        for model in offered
+                        if model.get("value")
+                    ]
+                return []
+            except (OSError, AttributeError, TypeError, KeyError):
+                return []
+            finally:
+                timer.cancel()
+                kill_group(process)
 
     def command(self, config, model, session_id, access, isolated, editing):
         command = [self.executable(config), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
@@ -304,6 +363,20 @@ class CodexEngine(Engine):
     install_step = {"text": "Install Codex", "command": "npm install -g @openai/codex"}
     sign_in_step = {"text": "Sign in to Codex", "command": "codex login"}
     status_arguments = ["login", "status"]
+    listed_visibility = "list"
+
+    def model_list(self, config, environment, ready, refresh):
+        home = environment.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+        try:
+            with open(os.path.join(home, "models_cache.json")) as cache_file:
+                cached = json.load(cache_file)["models"]
+            listed = [model for model in cached if model.get("visibility") == self.listed_visibility and model.get("slug")]
+            listed.sort(key=lambda model: model.get("priority") or 0)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            listed = []
+        offered = [(str(model["slug"]), str(model.get("display_name") or model["slug"]), str(model.get("description") or "")) for model in listed]
+        return [*self.models, *offered]
+
     overrides = {
         READ_ONLY: ["-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"'],
         FULL_ACCESS: ["-c", 'approvals_reviewer="auto_review"', "-c", 'sandbox_mode="workspace-write"'],
@@ -359,7 +432,6 @@ class CursorEngine(Engine):
     install_step = {"text": "Install the Cursor CLI", "command": "curl https://cursor.com/install -fsS | bash"}
     sign_in_step = {"text": "Sign in to the Cursor CLI", "command": "cursor-agent login"}
     status_arguments = ["status"]
-    model_cache_path = os.path.join(BASE_DIR, "cursor-models.json")
 
     def executable(self, config):
         found = super().executable(config)
@@ -385,42 +457,19 @@ class CursorEngine(Engine):
                 offered.setdefault(name, value)
         return offered
 
-    def cached_models(self):
-        try:
-            with open(self.model_cache_path) as cache_file:
-                cache = json.load(cache_file)
-            return cache["at"], [str(name) for name in cache["names"]]
-        except (OSError, ValueError, KeyError, TypeError):
-            return 0, []
-
-    def remember_models(self, names):
-        try:
-            with open(self.model_cache_path, "w") as cache_file:
-                json.dump({"at": time.time(), "names": names}, cache_file)
-        except OSError:
-            pass
-
-    def probe_models(self, executable, environment):
+    def probe_models(self, config, environment):
+        executable = self.executable(config)
         with tempfile.TemporaryDirectory() as directory:
             process = spawn(self.server_arguments(executable, environment), directory, environment)
             timer = threading.Timer(PROBE_TIMEOUT_SECONDS, kill_group, args=(process,))
             timer.start()
             try:
-                return list(self.offered_models(AcpClient(process).open_session(directory)))
+                return [(name, name, "") for name in self.offered_models(AcpClient(process).open_session(directory))]
             except (AcpError, OSError):
                 return []
             finally:
                 timer.cancel()
                 kill_group(process)
-
-    def model_list(self, config, environment, ready):
-        cached_at, names = self.cached_models()
-        if ready and time.time() - cached_at > MODEL_CACHE_SECONDS:
-            probed = self.probe_models(self.executable(config), environment)
-            if probed:
-                names = probed
-                self.remember_models(names)
-        return [*self.models, *[(name, name, "") for name in names]]
 
     def describe_tool(self, tool, cwd):
         tool_input = tool.get("input") or {}
@@ -452,7 +501,7 @@ class CursorEngine(Engine):
                 pass
             offered = self.offered_models(session)
             if offered:
-                self.remember_models(list(offered))
+                self.remember_models([(name, name, "") for name in offered])
             if model:
                 if model not in offered:
                     yield {"type": "error", "message": f"Cursor has no model {model}. Pick another one in the model menu."}

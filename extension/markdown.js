@@ -64,7 +64,9 @@ function linkTextReferences(container) {
     for (const match of matches) {
       fragment.append(node.textContent.slice(position, match.index))
       const link = fileLink(match)
-      link.textContent = match[0]
+      const code = document.createElement('code')
+      code.textContent = match[0]
+      link.append(code)
       fragment.append(link)
       position = match.index + match[0].length
     }

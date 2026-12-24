@@ -14,6 +14,9 @@ import checks
 import prompts
 from checkout import (
     FIX_WORKTREE,
+    ISSUE_WORKTREE,
+    default_branch,
+    fetch_branch,
     as_commit,
     build_index,
     changed_files,
@@ -23,9 +26,13 @@ from checkout import (
     environment_for,
     fetch_pull_request,
     has_commit,
+    issue_details,
+    linked_issues,
+    locate_file,
     prepare_worktree,
     prune_worktrees,
     pull_request_details,
+    remote_for,
     stored_refs,
     viewer_login,
     worktree_path,
@@ -41,7 +48,14 @@ MS_PER_SECOND = 1000
 TEXT_FLUSH_SECONDS = 0.15
 KILL_GRACE_SECONDS = 3
 MAX_HISTORY_ENTRIES = 20
+MAX_PATH_CHARS = 1000
 MODES = ("review", "ask", "update", "ci", "fix")
+PULL_REQUEST = "pr"
+ISSUE = "issue"
+REPOSITORY = "repo"
+KINDS = (PULL_REQUEST, ISSUE, REPOSITORY)
+MAX_PAGE_CHARS = 2000
+ISSUE_MODES = ("ask", "fix")
 REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SESSION_PATTERN = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$")
@@ -133,7 +147,7 @@ def handle_engines(config, message):
     described = {}
 
     def describe(engine):
-        described[engine.id] = engine.describe(config, environment)
+        described[engine.id] = engine.describe(config, environment, bool(message.get("refresh")))
 
     threads = [threading.Thread(target=describe, args=(engine,), daemon=True) for engine in ENGINES.values()]
     for thread in threads:
@@ -172,6 +186,20 @@ def handle_head(config, message):
     if is_valid_repo(repo) and pr > 0:
         commit = as_commit(pull_request_details(environment_for(config), repo, pr, fields="headRefOid").get("headRefOid"))
     send({"type": "head", "id": message.get("id"), "repo": repo, "pr": pr, "sha": commit})
+
+
+def handle_locate(config, message):
+    repo = str(message.get("repo", ""))
+    path = str(message.get("path", ""))
+    cited = str(message.get("file", ""))[:MAX_PATH_CHARS]
+    located = None
+    try:
+        pr = int(message.get("pr") or 0)
+        if is_valid_repo(repo) and pr >= 0 and "\0" not in cited and path in candidates_for(config, repo):
+            located = locate_file(environment_for(config), path, pr, cited)
+    except (TypeError, ValueError):
+        pass
+    send({"type": "located", "id": message.get("id"), "file": located})
 
 
 def with_limit(outcome, limit):
@@ -237,12 +265,22 @@ def parse_request(config, message):
         "isolated": bool(message.get("worktree")),
         "session_id": message.get("session_id"),
         "since": as_commit(message.get("since")),
-        "pr": int(message.get("pr")),
+        "pr": int(message.get("pr") or 0),
+        "kind": message.get("kind") or PULL_REQUEST,
+        "page": str(message.get("page") or "")[:MAX_PAGE_CHARS],
     }
     history = message.get("history") or []
     selection = message.get("selection")
-    if not is_valid_repo(request["repo"]) or request["pr"] <= 0 or request["mode"] not in MODES:
+    numbered = request["kind"] != REPOSITORY
+    if not is_valid_repo(request["repo"]) or request["kind"] not in KINDS or request["mode"] not in MODES:
         raise ValueError("Invalid request")
+    allowed_modes = MODES if request["kind"] == PULL_REQUEST else ISSUE_MODES if request["kind"] == ISSUE else ("ask",)
+    if (numbered and request["pr"] <= 0) or request["mode"] not in allowed_modes:
+        raise ValueError("Invalid request")
+    if request["page"] and (not request["page"].startswith(f"https://github.com/{request['repo']}") or "\n" in request["page"]):
+        raise ValueError("Invalid page")
+    if request["kind"] != PULL_REQUEST:
+        request["isolated"] = False
     if request["engine"] is None or not MODEL_PATTERN.match(request["model"]) or request["access"] not in prompts.ACCESS_RULES:
         raise ValueError("Unknown engine, model or access mode")
     if not request["engine"].available(config):
@@ -291,6 +329,34 @@ def fix_place(environment, request, details, head):
     return directory, branch, False
 
 
+def issue_fix(environment, request_id, request, context, remote):
+    repo, number, path = request["repo"], request["pr"], request["path"]
+    send({"type": "step", "id": request_id, "text": "Preparing a checkout of the default branch"})
+    base = default_branch(environment, repo)
+    commit = fetch_branch(environment, path, remote, base)
+    directory = prepare_worktree(environment, path, repo, number, commit, ISSUE_WORKTREE)
+    prompt = prompts.issue_fix_prompt(context, request["history"], repo, number, base, remote, request["text"])
+    return prompt, directory, prompts.issue_fix_commands(remote)
+
+
+def page_prompt(environment, request_id, request, resumed):
+    repo, number, access = request["repo"], request["pr"], request["access"]
+    context = ""
+    remote = remote_for(environment, request["path"], repo)
+    if not resumed and request["kind"] == ISSUE:
+        send({"type": "step", "id": request_id, "text": f"Reading issue #{number}"})
+        context = prompts.issue_context(access, repo, number, issue_details(environment, repo, number), remote)
+    elif not resumed:
+        context = prompts.repository_context(access, repo, remote)
+    if request["mode"] == "fix":
+        return issue_fix(environment, request_id, request, context, remote)
+    selection = request["selection"]
+    described = {"text": str(selection.get("text") or "")[:MAX_PAGE_CHARS * 10]} if selection and selection.get("text") else None
+    page = request["page"] if request["kind"] == REPOSITORY else ""
+    history = [] if resumed else request["history"]
+    return prompts.page_prompt(context, history, page, described, request["text"], access, resumed), request["path"], None
+
+
 def finished_with(request_id, text):
     send({"type": "text", "id": request_id, "text": text, "append": False})
     return {"type": "done", "duration_ms": 0}
@@ -306,6 +372,14 @@ def run(config, message):
         engine, repo, pr, path, mode = request["engine"], request["repo"], request["pr"], request["path"], request["mode"]
         access, isolated, session_id = request["access"], request["isolated"], request["session_id"]
         resumed = bool(session_id)
+        if request["kind"] != PULL_REQUEST:
+            prompt, cwd, editing = page_prompt(environment, request_id, request, resumed)
+            if state["cancelled"]:
+                raise InterruptedError
+            send({"type": "step", "id": request_id, "text": f"Starting {engine.label}"})
+            model = None if request["model"] == DEFAULT_MODEL else request["model"]
+            outcome = run_engine(config, environment, request_id, engine, access, False, editing, model, cwd, prompt, session_id)
+            return
         quick = mode == "ask" and resumed
         details = {}
         if quick:
@@ -313,7 +387,7 @@ def run(config, message):
         else:
             send({"type": "step", "id": request_id, "text": f"Fetching pull request #{pr}"})
             details = pull_request_details(environment, repo, pr)
-            head, base = fetch_pull_request(environment, path, pr, details.get("baseRefName"))
+            head, base = fetch_pull_request(environment, path, pr, details.get("baseRefName"), remote_for(environment, path, repo))
         files = changed_files(environment, path, base, head) if request["selection"] or not quick else []
         if not quick:
             send({**describe_change(environment, details, head, base, files), "id": request_id})
@@ -329,7 +403,11 @@ def run(config, message):
             raise InterruptedError
         editing = None
         selection = describe_selection(environment, path, head, base, files, request["selection"]) if request["selection"] else None
-        context = "" if resumed else prompts.context_block(engine, access, repo, pr, details, head, base, isolated)
+        issues = [] if resumed else linked_issues(environment, repo, pr, details)
+        if issues:
+            listed = ", ".join(issue["reference"] for issue in issues)
+            send({"type": "step", "id": request_id, "text": f"Reading linked issues: {listed}"})
+        context = "" if resumed else prompts.context_block(engine, access, repo, pr, details, head, base, isolated, issues)
         history = [] if resumed else request["history"]
         if mode == "review":
             prompt = prompts.review_prompt(context)
@@ -341,8 +419,9 @@ def run(config, message):
         elif mode == "fix":
             send({"type": "step", "id": request_id, "text": "Preparing the branch"})
             cwd, branch, in_clone = fix_place(environment, request, details, head)
-            editing = prompts.fix_commands(branch, in_clone)
-            prompt = prompts.fix_prompt(context, history, branch, in_clone, request["text"])
+            remote = remote_for(environment, path, repo)
+            editing = prompts.fix_commands(branch, in_clone, remote)
+            prompt = prompts.fix_prompt(context, history, branch, in_clone, remote, request["text"])
         elif mode == "update":
             since = request["since"] if has_commit(environment, path, request["since"]) else None
             if since and head and head.startswith(since):
@@ -464,6 +543,7 @@ HANDLERS = {
     "engines": handle_engines,
     "resolve": handle_resolve,
     "head": handle_head,
+    "locate": handle_locate,
     "run": handle_run,
     "clone": handle_clone,
     "cancel": handle_cancel,

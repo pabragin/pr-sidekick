@@ -2,7 +2,7 @@
 
 # PR Sidekick
 
-**The reviewer who has actually read your codebase.** One click on a GitHub pull request, and your own local Claude Code or Codex reviews it from inside your clone, by your repository's rules, then approves or posts the findings for you.
+**The reviewer who has actually read your codebase.** One click on a GitHub pull request, issue or file, and your own local Claude Code or Codex reviews it from inside your clone, by your repository's rules, then approves or posts the findings for you.
 
 ![Three steps: open a pull request, watch the passes, approve or post findings](docs/hero.png)
 
@@ -54,7 +54,7 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
 1. Clone it into the folder where I keep my projects.
 2. Run ./install.sh and pass the folders that hold my git clones.
 3. Check that `gh auth status` succeeds and that the installer printed the native host path.
-4. Set up access for posting. PR Sidekick starts my agents without a terminal, so nobody can answer a permission prompt: an action that would prompt is denied. For each agent the installer listed, check whether it can do these without asking, when started headless in one of my clones: `gh pr review`, `gh pr comment`, `gh api` calls that create a pull request review with inline comments, `git add`, `git commit` and `git push` (used by Fix on my own pull requests).
+4. Set up access for posting. PR Sidekick starts my agents without a terminal, so nobody can answer a permission prompt: an action that would prompt is denied. For each agent the installer listed, check whether it can do these without asking, when started headless in one of my clones: `gh pr review`, `gh pr comment`, `gh api` calls that create a pull request review with inline comments, `gh issue comment`, `gh pr create`, `git add`, `git commit` and `git push` (used by Fix on my own pull requests and on issues).
    - Claude Code: look at the `permissions.allow` rules in ~/.claude/settings.json and in the project settings.
    - Codex: PR Sidekick runs it in the workspace-write sandbox with automatic review of approvals; check that `gh` and `git push` can reach github.com from there.
    - Cursor runs read-only in PR Sidekick, so skip it.
@@ -89,8 +89,8 @@ The install prompt above asks your agent to check this and to propose the missin
 | Prompts | `host/prompts.py` | The review, question, new commits and CI prompts |
 | Agents | `host/engines.py`, `host/acp.py` | One class per agent: command line, read-only setup, output parsing, sign-in check, model list |
 
-1. The host scans the configured folders (3 levels deep) for git checkouts and matches `remote.origin.url` to the repository in the URL. Main clones win over linked worktrees. When no clone is found, the panel offers to clone the repository into one of the configured folders with `gh repo clone` and then continues.
-2. It reads the PR title and description with `gh` and fetches the PR head and base into `refs/pr-sidekick/pr-<n>-head` and `-base`. No branch and no working tree file is touched.
+1. The host scans the configured folders (3 levels deep) for git checkouts and matches the URLs of their git remotes to the repository in the URL. A clone whose `origin` is that repository comes first, but any remote counts, so a clone that tracks a fork as a second remote is found too, and the PR is fetched from that remote. Main clones win over linked worktrees. When no clone is found, the panel offers to clone the repository into one of the configured folders with `gh repo clone` and then continues.
+2. It reads the PR title and description with `gh`, and the issues and pull requests the PR links: the closing issues GitHub shows on the PR page and every `#123` or issue URL in the description (at most 5, title and text). The agent checks the change against what they ask for. Then it fetches the PR head and base into `refs/pr-sidekick/pr-<n>-head` and `-base`. No branch and no working tree file is touched.
 3. It runs the selected agent headless in that folder with the diff range in the prompt and streams steps and text to the panel.
 4. Follow-up questions resume the same session. A question asked with another agent starts a new session for that agent and passes it the earlier questions and answers as context.
 
@@ -99,6 +99,30 @@ The install prompt above asks your agent to check this and to propose the missin
 - **Kept:** closing or reopening the panel and switching tabs keep the chat. A running review continues with the panel closed.
 - **Forgotten:** the chat of a PR is deleted when no tab shows that PR any more (navigation away, tab closed) and when the browser closes. A review still running for it is stopped.
 - **New review:** replaces the PR's chat with a fresh review.
+
+## Issues and repository pages
+
+The panel also works outside pull requests, in the same local clone:
+
+| Page | What the agent gets | Starter |
+|---|---|---|
+| Issue (`/issues/<n>`) | The issue title, text and up to 30 comments | **Investigate this issue**: is it real, where it comes from, what a fix would change. The page also has an **Investigate with Sidekick** button |
+| Any other repository page (code, folders, commits) | The address of the page you are on, with the selected lines of a file (`#L10-L20`) | **Explain this page** |
+
+- **Issue actions**, shown after an answer:
+
+  | Button | What the agent does |
+  |---|---|
+  | Fix and open a draft PR | Works in `~/.pr-sidekick/worktrees/<owner>/<repo>/issue-<n>`, a separate checkout of the default branch: creates a branch, makes the smallest fix with a test, commits, pushes and opens a draft pull request with `Fixes #<n>`. Your working tree is untouched |
+  | Post comment | Posts what it found as one comment on the issue |
+  | Draft comment first | Shows the exact text of that comment and posts nothing |
+  | Plan the fix | Lists the files and functions to change, the tests and the risks, and changes nothing |
+
+  **Find related issues** is a second starter: it searches the repository for issues and pull requests with the same symptom or code.
+- **Questions:** asked in the composer as on a pull request; selected text is attached the same way.
+- **File links:** open the file on GitHub in a new tab, with a shortened path resolved against the clone.
+- **Chat:** one per issue and one per repository; **New chat** in the header clears it.
+- **Read-only:** with **Isolated worktree** on, these questions run read-only in your clone. Without it the agent may act when you ask, for example comment on the issue or open a pull request.
 
 ## Several pull requests at once
 
@@ -115,7 +139,7 @@ The install prompt above asks your agent to check this and to propose the missin
 
 - **Selected lines:** click a line number in the PR diff (shift-click for a range). The composer shows a chip such as `src/app.js:10-14` and the next question includes those lines, read from git.
 - **Selected text:** text selected anywhere on the PR page is attached to the next question the same way.
-- **File links:** every `path:line` or `path:line-line` in an answer is a link, in code style or in plain text. For a changed file it switches the PR tab to Files changed, scrolls to the line and marks it for a few seconds. On the way it expands a collapsed file, loads a large diff, expands hidden lines when the line is outside the shown hunks, and opens collapsed comment threads on the line. Any other file opens at the PR head commit in a new tab.
+- **File links:** every `path:line` or `path:line-line` in an answer is a link, in code style or in plain text. A file changed in the PR is shown short, as its name and line on a blue background (the full path is in the tooltip); a file outside the PR keeps its path, is grey with a dashed border and an arrow, and opens in a new tab. A shortened path is matched to the full one. For a changed file the link switches the PR tab to Files changed, scrolls to the line and marks it for a few seconds. On the way it expands a collapsed file, loads a large diff, expands hidden lines when the line is outside the shown hunks, and opens collapsed comment threads on the line. Any other file opens at the PR head commit in a new tab.
 
 ## Progress display
 
@@ -168,13 +192,14 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 
 | Agent | Models in the menu | How it is started |
 |---|---|---|
-| Claude Code | Default, Fable, Opus, Sonnet, Haiku | Plain `claude -p`: the tools, MCP servers, hooks and permission mode of your terminal sessions |
-| Codex | Default | `codex exec` with `sandbox_mode="workspace-write"` and `approvals_reviewer="auto_review"` |
-| Cursor | Default and the models the Cursor CLI offers (cached for a day) | `cursor-agent acp` in ask mode, sandboxed when the CLI supports it. Always read-only: permission requests are declined, so it reviews and answers but does not post |
+| Claude Code | The models Claude Code itself offers for your account | Plain `claude -p`: the tools, MCP servers, hooks and permission mode of your terminal sessions |
+| Codex | Default and the models of Codex's own list (`~/.codex/models_cache.json`) | `codex exec` with `sandbox_mode="workspace-write"` and `approvals_reviewer="auto_review"` |
+| Cursor | Default and the models the Cursor CLI offers | `cursor-agent acp` in ask mode, sandboxed when the CLI supports it. Always read-only: permission requests are declined, so it reviews and answers but does not post |
 
 - **Agent menu:** lists every agent with its state (Ready, Not signed in, Not installed). An agent that is not ready shows the command that fixes it; **Re-check** looks again.
 - **Model menu:** the models of the selected agent with a short description, and a field for any other model id. Long lists (Cursor) get a search field and the recently used models. The last model is remembered per agent.
 - **Default** uses the model configured for that agent on this machine.
+- **Lists stay current:** every list is read from the agent itself, not from this repository: Claude Code and Cursor are asked for their models (the answer is kept for 6 hours in `host/models-<agent>.json`), Codex's list is read from its own cache on every panel open. **Re-check** in the agent menu asks again at once.
 - **More models:** add ids to `models` in `host/config.json`.
 - **Posting with Cursor selected:** the posting buttons are disabled; pick Claude Code or Codex and it posts with the conversation as context.
 - **More agents:** add an `Engine` subclass to `host/engines.py` and register it in `ENGINES`.

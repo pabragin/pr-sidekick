@@ -5,6 +5,7 @@ const MAX_PARALLEL_RUNS = 3
 const MAX_HISTORY_TURNS = 6
 const MAX_HISTORY_ANSWER_CHARS = 12000
 const HEAD_CHECK_INTERVAL_MS = 60000
+const LOCATE_TIMEOUT_MS = 15000
 const REVIEWING_MODES = ['review', 'update']
 const FRESH_SESSION_MODES = ['review', 'fix']
 
@@ -103,10 +104,12 @@ async function launch(current, path) {
     text: current.text,
     path,
     repo: current.pr.repo,
+    kind: current.pr.kind,
+    page: current.page,
     pr: current.pr.number,
     engine: current.engine,
     model: current.model,
-    access: current.worktree ? READ_ACCESS : FULL_ACCESS,
+    access: current.readOnly ? READ_ACCESS : FULL_ACCESS,
     worktree: current.worktree,
     session_id: resumable ? chat.sessionId : undefined,
     history: resumable ? undefined : historyOf(chat),
@@ -206,7 +209,7 @@ async function startRun(pullRequest, request) {
   const { key } = pullRequest
   if (runs.has(key)) return
   if (runs.size >= MAX_PARALLEL_RUNS) {
-    append(key, { kind: 'notice', text: `${MAX_PARALLEL_RUNS} pull requests are already in progress. Stop one or wait for it to finish.` })
+    append(key, { kind: 'notice', text: `${MAX_PARALLEL_RUNS} requests are already in progress on other pages. Stop one or wait for it to finish.` })
     return
   }
   const current = {
@@ -218,6 +221,7 @@ async function startRun(pullRequest, request) {
     action: Boolean(request.action),
     selection: request.selection,
     since: request.since,
+    page: request.page,
     awaitingFolder: false,
     port: null,
   }
@@ -227,7 +231,8 @@ async function startRun(pullRequest, request) {
   current.engine = selection.engine
   current.model = selection.model
   current.resumable = !engine || engine.resumable !== false
-  current.worktree = Boolean(options.worktree) && !current.action
+  current.readOnly = Boolean(options.worktree) && !current.action
+  current.worktree = current.readOnly && pullRequest.kind === PULL_REQUEST
   current.place = current.mode === 'fix' ? 'fix' : current.worktree ? 'worktree' : 'clone'
   await updateChat(key, chat => {
     if (current.mode === 'review') Object.assign(chat, newChat(), { folder: chat.folder })
@@ -255,7 +260,7 @@ function trackTab(tabId, url) {
   return enqueue(async () => {
     const { tabs = {} } = await chrome.storage.session.get('tabs')
     const previous = tabs[tabId]
-    const pullRequest = parsePullRequest(url)
+    const pullRequest = parsePage(url)
     const current = pullRequest ? pullRequest.key : undefined
     if (previous === current) return
     if (current) tabs[tabId] = current
@@ -279,13 +284,13 @@ function askHost(request, answerType, onAnswer) {
   lookup.postMessage(request)
 }
 
-function refreshEngines() {
-  askHost({ type: 'engines' }, 'engines', message => chrome.storage.local.set({ engines: message.engines, enginesCheckedAt: Date.now() }))
+function refreshEngines(refresh) {
+  askHost({ type: 'engines', refresh }, 'engines', message => chrome.storage.local.set({ engines: message.engines, enginesCheckedAt: Date.now() }))
 }
 
 async function checkHead(url) {
-  const pullRequest = parsePullRequest(url)
-  if (!pullRequest || runs.has(pullRequest.key)) return
+  const pullRequest = parsePage(url)
+  if (!pullRequest || pullRequest.kind !== PULL_REQUEST || runs.has(pullRequest.key)) return
   if (Date.now() - (headChecks.get(pullRequest.key) || 0) < HEAD_CHECK_INTERVAL_MS) return
   const chat = await readChat(pullRequest.key)
   if (!chat.reviewHead) return
@@ -308,22 +313,54 @@ async function recoverInterruptedChats() {
   }
 }
 
+async function injectIntoOpenTabs() {
+  const tabs = await chrome.tabs.query({ url: 'https://github.com/*' })
+  for (const tab of tabs) {
+    const target = { tabId: tab.id }
+    chrome.scripting.insertCSS({ target, files: ['content.css'] }).catch(() => {})
+    chrome.scripting.executeScript({ target, files: ['content.js'] }).catch(() => {})
+  }
+}
+
+chrome.runtime.onInstalled.addListener(injectIntoOpenTabs)
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
 enqueue(recoverInterruptedChats)
 
-chrome.runtime.onMessage.addListener((message, sender) => {
+function locateFile(message, respond) {
+  const pullRequest = parsePage(message.url)
+  if (!pullRequest || !message.folder) {
+    respond(null)
+    return
+  }
+  const request = { type: 'locate', repo: pullRequest.repo, pr: pullRequest.number, path: message.folder, file: message.file }
+  const timer = setTimeout(() => respond(null), LOCATE_TIMEOUT_MS)
+  askHost(request, 'located', answer => {
+    clearTimeout(timer)
+    respond(answer.file || null)
+  })
+}
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'locate') {
+    locateFile(message, respond)
+    return true
+  }
   if (message.type === 'review-request' && sender.tab) {
     chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {})
-    const pullRequest = parsePullRequest(message.url)
+    const pullRequest = parsePage(message.url)
     if (!pullRequest) return
     trackTab(sender.tab.id, message.url)
-    startRun(pullRequest, { mode: 'review' })
+    if (pullRequest.kind === PULL_REQUEST) startRun(pullRequest, { mode: 'review' })
+    else if (pullRequest.kind === ISSUE) startRun(pullRequest, { mode: 'ask', text: INVESTIGATE_PROMPT, label: INVESTIGATE_LABEL })
   } else if (message.type === 'start') {
-    const pullRequest = parsePullRequest(message.url)
+    const pullRequest = parsePage(message.url)
     if (!pullRequest) return
     trackTab(message.tabId, message.url)
     startRun(pullRequest, message.request)
   } else if (message.type === 'cancel') cancelRun(message.key)
+  else if (message.type === 'forget') {
+    if (!runs.has(message.key)) enqueue(() => chrome.storage.session.remove(chatStorageKey(message.key)))
+  }
   else if (message.type === 'choose-folder') {
     const current = runs.get(message.key)
     if (current && current.awaitingFolder) launch(current, message.path)
@@ -332,7 +369,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     if (!current || !current.awaitingFolder || !current.port) return
     current.awaitingFolder = false
     current.port.postMessage({ type: 'clone', id: current.id, repo: current.pr.repo, root: message.root })
-  } else if (message.type === 'panel-opened' || message.type === 'check-engines') refreshEngines()
+  } else if (message.type === 'panel-opened') refreshEngines(false)
+  else if (message.type === 'check-engines') refreshEngines(true)
   else if (message.type === 'check-head') checkHead(message.url)
 })
 
