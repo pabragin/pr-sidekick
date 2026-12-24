@@ -36,7 +36,7 @@ WHAT IT DOES
 • Three agents: when one hits its limit you continue with another, and it gets the conversation so far.
 
 BEFORE YOU INSTALL
-This extension needs a small local program and at least one coding agent on your computer. After adding the extension, open the panel on any GitHub page: it shows the one command that installs the local program. You need macOS or Linux, git, Python 3, the GitHub CLI signed in, and Claude Code, Codex or the Cursor CLI.
+This extension needs a small local program and at least one coding agent on your computer. After adding the extension, open the panel on any GitHub page: it shows the commands to run in a terminal, written for macOS or Linux, each with a Copy button. Later updates of the local program are one click in the panel. You need macOS or Linux, git, Python 3, the GitHub CLI signed in, and Claude Code, Codex or the Cursor CLI.
 
 PRIVACY AND SAFETY
 There is no server, no API key and no account to create. The extension talks only to the local program on your computer, and the agent uses the subscription you already have. The agent runs with your own permissions, so use it on pull requests and issues you trust, or turn on the read-only "Isolated worktree" mode.

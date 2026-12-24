@@ -1,6 +1,7 @@
 importScripts('shared.js')
 
 const INSTALL_HINT = `Run this in a terminal, restart the browser and try again:\n${SETUP_COMMAND}`
+const UPDATE_FAILED_HINT = `The local host did not answer. Run this in a terminal instead:\n${SETUP_COMMAND}`
 const MAX_PARALLEL_RUNS = 3
 const MAX_HISTORY_TURNS = 6
 const MAX_HISTORY_ANSWER_CHARS = 12000
@@ -276,11 +277,11 @@ function trackTab(tabId, url) {
   })
 }
 
-function askHost(request, answerType, onAnswer, onFailure) {
+function askHost(request, answerTypes, onAnswer, onFailure) {
   const lookup = chrome.runtime.connectNative(HOST_NAME)
   let answered = false
   lookup.onMessage.addListener(message => {
-    if (message.type !== answerType) return
+    if (!answerTypes.includes(message.type)) return
     answered = true
     onAnswer(message)
     lookup.disconnect()
@@ -295,12 +296,28 @@ function askHost(request, answerType, onAnswer, onFailure) {
 function refreshEngines(refresh) {
   askHost(
     { type: 'engines', refresh },
-    'engines',
+    ['engines'],
     message => {
-      const state = (message.host_version || 0) >= REQUIRED_HOST_VERSION ? HOST_READY : HOST_OUTDATED
-      chrome.storage.local.set({ engines: message.engines, enginesCheckedAt: Date.now(), host: { state } })
+      const version = message.host_version || 0
+      const state = version >= REQUIRED_HOST_VERSION ? HOST_READY : HOST_OUTDATED
+      chrome.storage.local.set({ engines: message.engines, enginesCheckedAt: Date.now(), host: { state, version } })
     },
     reason => chrome.storage.local.set({ enginesCheckedAt: Date.now(), host: { state: HOST_MISSING, reason } }),
+  )
+}
+
+async function updateHost() {
+  const { host = {} } = await chrome.storage.local.get('host')
+  await chrome.storage.local.set({ host: { ...host, updating: true, error: undefined } })
+  const fail = error => chrome.storage.local.set({ host: { ...host, updating: false, error } })
+  askHost(
+    { type: 'update' },
+    ['updated', 'update-error'],
+    message => {
+      if (message.type === 'updated') refreshEngines(true)
+      else fail(message.message)
+    },
+    () => fail(UPDATE_FAILED_HINT),
   )
 }
 
@@ -311,7 +328,7 @@ async function checkHead(url) {
   const chat = await readChat(pullRequest.key)
   if (!chat.reviewHead) return
   headChecks.set(pullRequest.key, Date.now())
-  askHost({ type: 'head', repo: pullRequest.repo, pr: pullRequest.number }, 'head', message => {
+  askHost({ type: 'head', repo: pullRequest.repo, pr: pullRequest.number }, ['head'], message => {
     if (!message.sha) return
     updateChat(pullRequest.key, stored => {
       if (stored.reviewHead) stored.latestHead = message.sha
@@ -350,7 +367,7 @@ function locateFile(message, respond) {
   }
   const request = { type: 'locate', repo: pullRequest.repo, pr: pullRequest.number, path: message.folder, file: message.file }
   const timer = setTimeout(() => respond(null), LOCATE_TIMEOUT_MS)
-  askHost(request, 'located', answer => {
+  askHost(request, ['located'], answer => {
     clearTimeout(timer)
     respond(answer.file || null)
   })
@@ -390,7 +407,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (current && current.awaitingFolder && current.port) {
       current.port.postMessage({ type: 'link', id: current.id, repo: current.pr.repo, path: message.path })
     }
-  } else if (message.type === 'panel-opened') refreshEngines(false)
+  } else if (message.type === 'update-host') updateHost()
+  else if (message.type === 'panel-opened') refreshEngines(false)
   else if (message.type === 'check-engines') refreshEngines(true)
   else if (message.type === 'check-head') checkHead(message.url)
 })

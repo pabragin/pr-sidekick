@@ -1,5 +1,6 @@
 const HOST_NAME = 'com.pr_sidekick.host'
 const REQUIRED_HOST_VERSION = 1
+const SELF_UPDATING_HOST_VERSION = 2
 const SETUP_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/pabragin/pr-sidekick/main/setup.sh | bash'
 const HOST_READY = 'ready'
 const HOST_MISSING = 'missing'

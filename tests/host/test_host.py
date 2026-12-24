@@ -123,6 +123,49 @@ class TextStreamTest(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
 
+class UpdateTest(unittest.TestCase):
+    def setUp(self):
+        self.root = support.temporary_directory(self)
+        self.sent = []
+        patcher = mock.patch.object(host, "send", side_effect=self.sent.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.origin = support.make_repository(self.root, "origin")
+        installer = "#!/bin/sh\necho \"$@\" > installed.txt\n"
+        support.commit(self.origin, {"install.sh": installer, "host/host.py": "VERSION = 1\n"}, "first")
+        self.installation = os.path.join(self.root, "app")
+        support.run_git(self.root, "clone", "--quiet", self.origin, self.installation)
+        self.config = {"roots": ["/code", "/work"], "path": os.environ["PATH"]}
+
+    def update(self):
+        with mock.patch.object(host, "BASE_DIR", os.path.join(self.installation, "host")):
+            host.handle_update(self.config, {"id": "u1"})
+        return self.sent[-1]
+
+    def test_update_pulls_the_new_version_and_runs_the_installer(self):
+        support.commit(self.origin, {"host/host.py": "VERSION = 2\n"}, "second")
+        self.assertEqual(self.update(), {"type": "updated", "id": "u1"})
+        with open(os.path.join(self.installation, "host", "host.py")) as updated:
+            self.assertEqual(updated.read(), "VERSION = 2\n")
+        with open(os.path.join(self.installation, "installed.txt")) as installed:
+            self.assertEqual(installed.read().strip(), "/code /work")
+
+    def test_a_diverged_copy_is_left_alone(self):
+        support.commit(self.origin, {"host/host.py": "VERSION = 2\n"}, "second")
+        support.commit(self.installation, {"host/host.py": "VERSION = 9\n"}, "local change")
+        answer = self.update()
+        self.assertEqual(answer["type"], "update-error")
+        self.assertIn("git pull failed", answer["message"])
+        self.assertFalse(os.path.exists(os.path.join(self.installation, "installed.txt")))
+
+    def test_a_copy_without_git_cannot_update_itself(self):
+        plain = os.path.join(self.root, "plain", "host")
+        os.makedirs(plain)
+        with mock.patch.object(host, "BASE_DIR", plain):
+            host.handle_update(self.config, {"id": "u2"})
+        self.assertEqual(self.sent[-1]["type"], "update-error")
+
+
 class LimitTest(unittest.TestCase):
     def test_a_rejected_limit_becomes_a_limit_outcome(self):
         outcome = host.with_limit({"type": "error", "message": "stopped"}, {"status": host.LIMIT_REJECTED, "resets_at": 5, "window": "five_hour"})

@@ -25,6 +25,7 @@ from checkout import (
     discard_changes,
     environment_for,
     fetch_pull_request,
+    git,
     has_commit,
     is_safe_branch,
     issue_details,
@@ -44,7 +45,8 @@ from prompts import FULL_ACCESS, READ_ONLY
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
-HOST_VERSION = 1
+HOST_VERSION = 2
+UPDATE_TIMEOUT_SECONDS = 120
 MAX_CHUNK_CHARS = 200_000
 STDERR_TAIL_CHARS = 2_000
 MS_PER_SECOND = 1000
@@ -185,6 +187,31 @@ def handle_resolve(config, message):
         send({"type": "error", "id": message.get("id"), "message": "Invalid repository name"})
         return
     send({**repos_message(config, repo, refresh=bool(message.get("refresh"))), "id": message.get("id")})
+
+
+def handle_update(config, message):
+    root = os.path.dirname(BASE_DIR)
+    environment = environment_for(config)
+    try:
+        if not os.path.exists(os.path.join(root, ".git")):
+            raise ValueError("This copy of PR Sidekick was not installed with git, so it cannot update itself")
+        pulled = git(environment, root, "pull", "--ff-only", "--quiet", timeout=UPDATE_TIMEOUT_SECONDS)
+        if pulled.returncode != 0:
+            raise ValueError(f"git pull failed: {pulled.stderr.strip()[-STDERR_TAIL_CHARS:]}")
+        installed = subprocess.run(
+            ["bash", os.path.join(root, "install.sh"), *config["roots"]],
+            cwd=root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=UPDATE_TIMEOUT_SECONDS,
+            stdin=subprocess.DEVNULL,
+        )
+        if installed.returncode != 0:
+            raise ValueError(f"The installer failed: {(installed.stderr or installed.stdout).strip()[-STDERR_TAIL_CHARS:]}")
+        send({"type": "updated", "id": message.get("id")})
+    except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+        send({"type": "update-error", "id": message.get("id"), "message": str(error)})
 
 
 def handle_link(config, message):
@@ -574,6 +601,7 @@ HANDLERS = {
     "resolve": handle_resolve,
     "head": handle_head,
     "link": handle_link,
+    "update": handle_update,
     "locate": handle_locate,
     "run": handle_run,
     "clone": handle_clone,

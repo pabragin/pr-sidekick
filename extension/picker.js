@@ -113,7 +113,14 @@ function agentMenuContent() {
     recheckEngines()
   })
   foot.append(element('span', '', 'Agents installed on this computer'), recheck)
-  return [head, list, option, foot]
+  if (!canUpdateHost()) return [head, list, option, foot]
+  const maintenance = element('div', 'menu-foot')
+  const update = element('button', 'link', view.host.updating ? 'Updating…' : 'Update the local host')
+  update.type = 'button'
+  update.disabled = Boolean(view.host.updating)
+  update.addEventListener('click', updateHost)
+  maintenance.append(element('span', '', view.host.error || 'Gets the newest version from GitHub'), update)
+  return [head, list, option, foot, maintenance]
 }
 
 function matchingModels(engine) {

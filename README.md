@@ -37,7 +37,7 @@
    curl -fsSL https://raw.githubusercontent.com/pabragin/pr-sidekick/main/setup.sh | bash
    ```
 
-   It puts the repository into `~/.pr-sidekick/app` and runs the installer; run it again to update. Or do the same by hand:
+   It puts the repository into `~/.pr-sidekick/app` and runs the installer. The panel shows the same steps on its own when the local host is missing: the tools, the sign-in to GitHub, an agent and this command, written for macOS or Linux, each with a Copy button. Later updates need no terminal: **Update the local host** in the agent menu pulls the new version and installs it. Or install by hand:
 
    ```bash
    git clone https://github.com/pabragin/pr-sidekick.git
