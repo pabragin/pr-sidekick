@@ -4,6 +4,8 @@
 
 **The reviewer who has actually read your codebase.** AI review bots read the diff. Your coding agent has read the whole repository, knows your rules and already runs on your machine. PR Sidekick puts it in a side panel on GitHub: one click, and your own Claude Code, Codex or Cursor reviews the pull request from inside your clone, then posts, approves or fixes what it found.
 
+<p align="center"><img src="docs/demo.gif" width="420" alt="A review runs in passes, the findings appear with their own buttons, one finding is fixed and pushed, and the panel offers to review the new commits"></p>
+
 ![Three steps: open a pull request, watch the passes, then post, approve or fix each finding](docs/hero.png)
 
 > **TL;DR**
