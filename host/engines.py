@@ -132,11 +132,11 @@ class Engine:
     def parser(self, cwd):
         raise NotImplementedError
 
-    def command(self, config, model, session_id, access, isolated):
+    def command(self, config, model, session_id, access, isolated, editing):
         raise NotImplementedError
 
-    def stream(self, config, environment, model, session_id, access, isolated, path, prompt, register):
-        process = spawn(self.command(config, model, session_id, access, isolated), path, environment)
+    def stream(self, config, environment, model, session_id, access, isolated, editing, path, prompt, register):
+        process = spawn(self.command(config, model, session_id, access, isolated, editing), path, environment)
         register(process)
         stderr_tail = collect_stderr(process)
         process.stdin.write(prompt)
@@ -197,6 +197,7 @@ class ClaudeEngine(Engine):
         "Bash(gh pr diff * --web*)",
     ]
     session_settings = json.dumps({"disableAllHooks": True})
+    edit_tools = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
 
     def signed_in(self, executable, environment):
         try:
@@ -204,8 +205,10 @@ class ClaudeEngine(Engine):
         except (ValueError, AttributeError):
             return True
 
-    def command(self, config, model, session_id, access, isolated):
+    def command(self, config, model, session_id, access, isolated, editing):
         command = [self.executable(config), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+        if editing:
+            command += ["--allowedTools", *self.edit_tools, *[f"Bash({rule})" for rule in editing]]
         if access == READ_ONLY:
             command += [
                 "--strict-mcp-config",
@@ -306,7 +309,7 @@ class CodexEngine(Engine):
         FULL_ACCESS: ["-c", 'approvals_reviewer="auto_review"', "-c", 'sandbox_mode="workspace-write"'],
     }
 
-    def command(self, config, model, session_id, access, isolated):
+    def command(self, config, model, session_id, access, isolated, editing):
         command = [self.executable(config), "exec"]
         if session_id:
             command += ["resume", session_id]
@@ -433,7 +436,7 @@ class CursorEngine(Engine):
             return clip(tool_input.get("command") or title or "Run a command")
         return title or f"Use a tool ({kind or 'unknown'})"
 
-    def stream(self, config, environment, model, session_id, access, isolated, path, prompt, register):
+    def stream(self, config, environment, model, session_id, access, isolated, editing, path, prompt, register):
         executable = self.executable(config)
         process = spawn(self.server_arguments(executable, environment), path, environment)
         register(process)

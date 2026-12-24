@@ -54,8 +54,27 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
 1. Clone it into the folder where I keep my projects.
 2. Run ./install.sh and pass the folders that hold my git clones.
 3. Check that `gh auth status` succeeds and that the installer printed the native host path.
-4. Tell me the exact extension/ folder to select in chrome://extensions > Load unpacked. Do not try to click through Chrome yourself.
+4. Set up access for posting. PR Sidekick starts my agents without a terminal, so nobody can answer a permission prompt: an action that would prompt is denied. For each agent the installer listed, check whether it can do these without asking, when started headless in one of my clones: `gh pr review`, `gh pr comment`, `gh api` calls that create a pull request review with inline comments, `git add`, `git commit` and `git push` (used by Fix on my own pull requests).
+   - Claude Code: look at the `permissions.allow` rules in ~/.claude/settings.json and in the project settings.
+   - Codex: PR Sidekick runs it in the workspace-write sandbox with automatic review of approvals; check that `gh` and `git push` can reach github.com from there.
+   - Cursor runs read-only in PR Sidekick, so skip it.
+   - Check that `gh auth status` shows a token that can write to my repositories and that `git push --dry-run` works in one of my clones.
+   Then show me the exact rules or settings you would add and where (all projects or only the ones I name), and ask before you change anything. Add nothing broader than this list.
+5. Tell me the exact extension/ folder to select in chrome://extensions > Load unpacked. Do not try to click through Chrome yourself.
 ```
+
+### Access for posting
+
+The review itself only reads. **Approve**, **Post findings**, **Request changes**, and a commit or push you ask for in the chat, need your agent to be allowed to do them without a prompt.
+
+| What | Where it comes from |
+|---|---|
+| GitHub identity | Your `gh` login and git credentials. Reviews and pushes appear under your account |
+| Claude Code | The allow rules of your settings (`~/.claude/settings.json`, project settings). Without a rule for a command the action is denied |
+| Codex | Its workspace-write sandbox with automatic review of approvals |
+| Cursor | Never posts: it runs read-only |
+
+The install prompt above asks your agent to check this and to propose the missing rules. When an action is denied later, ask the agent in the chat which rule was missing.
 
 ## How it works
 
@@ -96,7 +115,7 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
 
 - **Selected lines:** click a line number in the PR diff (shift-click for a range). The composer shows a chip such as `src/app.js:10-14` and the next question includes those lines, read from git.
 - **Selected text:** text selected anywhere on the PR page is attached to the next question the same way.
-- **File links:** a `path:line` in an answer is a link. A changed file opens at that line on the PR's Files changed tab, any other file opens at the PR head commit in a new tab.
+- **File links:** every `path:line` or `path:line-line` in an answer is a link, in code style or in plain text. For a changed file it switches the PR tab to Files changed, scrolls to the line and marks it for a few seconds. On the way it expands a collapsed file, loads a large diff, expands hidden lines when the line is outside the shown hunks, and opens collapsed comment threads on the line. Any other file opens at the PR head commit in a new tab.
 
 ## Progress display
 
@@ -122,7 +141,28 @@ After a finished review the panel shows these buttons and **Check CI**. Each one
 | Request changes | Posts the same content as a review that requests changes |
 | Draft review first | Shows the exact text it would post and posts nothing |
 
+Each finding of a review has its own two links:
+
+- **Copy:** copies that finding as Markdown.
+- **Post to PR:** asks the agent to post only that finding, inline on its line when the line is in the diff, otherwise as a general comment. A posted finding shows **Post again**.
+
+- **Fix** (your own pull request) or **Copy fix prompt** (someone else's): see "Fixing your own pull request".
+
+The review prompt asks for one numbered list with one finding per item, each starting with its severity (Critical, High, Medium or Low), so the panel can tell the findings apart.
+
 Anything else is asked in the composer in plain words.
+
+## Fixing your own pull request
+
+The host compares the author of the pull request with your `gh` login. On your own pull request, when its branch is in the same repository (not a fork):
+
+- **Buttons:** every finding gets **Fix**, and the row under the review gets **Fix all findings**. **Approve** and **Request changes** are hidden, because GitHub does not accept them on your own pull request.
+- **What Fix does:** the agent makes the smallest change that fixes the finding, adds or updates a test when the code has tests, commits in the style of the repository and pushes to the branch of the pull request. It reports the changed `path:line` and the commit.
+- **Where it works:** in your clone when the clone is on the branch of the pull request (it stops when the branch has diverged or a file it needs has uncommitted changes). Otherwise in `~/.pr-sidekick/worktrees/<owner>/<repo>/fix-<n>`, a separate checkout of the pull request head, and it pushes with `git push origin HEAD:refs/heads/<branch>`; your working tree is untouched.
+- **After the push:** the panel shows the new commits notice, and **Review the new commits** checks the fix.
+- **Permissions:** for a fix Claude Code gets extra allow rules on top of your own settings and permission mode: file edits, single `git status`, `git diff`, `git log`, `git show`, `git add`, `git commit` and the one push command. Anything else, such as running tests, follows your settings. Cursor cannot fix: it runs read-only.
+
+On someone else's pull request a finding has **Copy fix prompt** instead: a ready instruction for the author's coding agent.
 
 ## Agents and models
 

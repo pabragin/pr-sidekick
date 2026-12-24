@@ -22,7 +22,9 @@ RETENTION_DAYS = 7
 MAX_WORKTREES = 20
 REF_NAMESPACE = "refs/pr-sidekick"
 WORKTREE_ROOT = os.path.join(os.path.expanduser("~"), ".pr-sidekick", "worktrees")
-WORKTREE_NAME_PATTERN = re.compile(r"^pr-(\d+)$")
+WORKTREE_NAME_PATTERN = re.compile(r"^(?:pr|fix)-(\d+)$")
+REVIEW_WORKTREE = "pr"
+FIX_WORKTREE = "fix"
 SAFE_GIT_OPTIONS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 REMOTE_PATTERN = re.compile(r"github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
@@ -133,7 +135,7 @@ def run_gh(environment, arguments, cwd=None, timeout=GH_TIMEOUT_SECONDS):
         return None
 
 
-def pull_request_details(environment, repo, pr, fields="title,body,baseRefName,headRefOid"):
+def pull_request_details(environment, repo, pr, fields="title,body,baseRefName,headRefName,headRefOid,isCrossRepository,author"):
     viewed = run_gh(environment, ["pr", "view", str(pr), "--repo", repo, "--json", fields])
     if viewed is None or viewed.returncode != 0:
         return {}
@@ -234,9 +236,14 @@ def describe_selection(environment, path, head, base, files, selection):
     return described
 
 
-def worktree_path(repo, pr):
+def viewer_login(environment):
+    viewed = run_gh(environment, ["api", "user", "--jq", ".login"])
+    return viewed.stdout.strip() if viewed is not None and viewed.returncode == 0 else ""
+
+
+def worktree_path(repo, pr, kind=REVIEW_WORKTREE):
     owner, name = repo.lower().split("/")
-    return os.path.join(WORKTREE_ROOT, owner, name, f"pr-{pr}")
+    return os.path.join(WORKTREE_ROOT, owner, name, f"{kind}-{pr}")
 
 
 def is_inside_worktree_root(directory):
@@ -261,11 +268,11 @@ def discard_changes(environment, directory):
         pass
 
 
-def prepare_worktree(environment, clone, repo, pr, head):
+def prepare_worktree(environment, clone, repo, pr, head, kind=REVIEW_WORKTREE):
     commit = as_commit(head)
     if not commit:
         raise ValueError("The pull request could not be fetched, so there is no commit to check out")
-    directory = worktree_path(repo, pr)
+    directory = worktree_path(repo, pr, kind)
     if os.path.exists(os.path.join(directory, ".git")) and is_inside_worktree_root(directory):
         discard_changes(environment, directory)
         checked_git(environment, directory, "checkout", "--detach", "--quiet", commit)

@@ -33,3 +33,8 @@
   outline: 2px solid var(--fgColor-accent, #0969da);
   outline-offset: 2px;
 }
+
+tr.pr-sidekick-revealed > td {
+  box-shadow: inset 0 2px 0 var(--fgColor-attention, #9a6700), inset 0 -2px 0 var(--fgColor-attention, #9a6700);
+  background-image: linear-gradient(var(--bgColor-attention-muted, #fff8c5), var(--bgColor-attention-muted, #fff8c5));
+}

@@ -13,6 +13,7 @@ import time
 import checks
 import prompts
 from checkout import (
+    FIX_WORKTREE,
     as_commit,
     build_index,
     changed_files,
@@ -26,6 +27,7 @@ from checkout import (
     prune_worktrees,
     pull_request_details,
     stored_refs,
+    viewer_login,
     worktree_path,
 )
 from engines import DEFAULT_MODEL, ENGINES
@@ -39,7 +41,7 @@ MS_PER_SECOND = 1000
 TEXT_FLUSH_SECONDS = 0.15
 KILL_GRACE_SECONDS = 3
 MAX_HISTORY_ENTRIES = 20
-MODES = ("review", "ask", "update", "ci")
+MODES = ("review", "ask", "update", "ci", "fix")
 REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SESSION_PATTERN = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}$")
@@ -190,13 +192,14 @@ def register_process(process):
     state["process"] = process
 
 
-def run_engine(config, environment, request_id, engine, access, isolated, model, cwd, prompt, session_id):
+def run_engine(config, environment, request_id, engine, access, isolated, editing, model, cwd, prompt, session_id):
     started = time.monotonic()
     text = TextStream(request_id)
     outcome = None
     limit = None
     warned = False
-    for message in engine.stream(config, environment, model, session_id, access, isolated, cwd, prompt, register_process):
+    stream = engine.stream(config, environment, model, session_id, access, isolated, editing, cwd, prompt, register_process)
+    for message in stream:
         kind = message["type"]
         if kind == "text":
             text.feed(message["text"])
@@ -252,6 +255,10 @@ def parse_request(config, message):
         raise ValueError("Invalid history or selection")
     if request["path"] not in candidates_for(config, request["repo"]):
         raise ValueError(f"{request['path']} is not a local clone of {request['repo']}")
+    if request["mode"] == "fix":
+        if request["engine"].readonly:
+            raise ValueError(f"{request['engine'].label} runs read-only here. Pick another agent to fix this.")
+        request.update({"access": FULL_ACCESS, "isolated": False, "session_id": None})
     if request["engine"].readonly or request["isolated"]:
         request["access"] = READ_ONLY
     if request["mode"] == "review" or not request["engine"].resumable:
@@ -259,6 +266,29 @@ def parse_request(config, message):
     request["history"] = [turn for turn in history[-MAX_HISTORY_ENTRIES:] if isinstance(turn, dict)]
     request["selection"] = selection
     return request
+
+
+def describe_change(environment, details, head, base, files):
+    author = (details.get("author") or {}).get("login") or ""
+    own = bool(author) and author == viewer_login(environment)
+    return {
+        "type": "change",
+        "head": head,
+        "base": base,
+        "files": files,
+        "own": own,
+        "fixable": own and bool(details.get("headRefName")) and not details.get("isCrossRepository"),
+    }
+
+
+def fix_place(environment, request, details, head):
+    branch = str(details.get("headRefName") or "")
+    if not branch or details.get("isCrossRepository"):
+        raise ValueError("This pull request comes from a fork or its branch is unknown, so the fix cannot be pushed from here")
+    if current_branch(environment, request["path"]) == branch:
+        return request["path"], branch, True
+    directory = prepare_worktree(environment, request["path"], request["repo"], request["pr"], head, FIX_WORKTREE)
+    return directory, branch, False
 
 
 def finished_with(request_id, text):
@@ -286,7 +316,7 @@ def run(config, message):
             head, base = fetch_pull_request(environment, path, pr, details.get("baseRefName"))
         files = changed_files(environment, path, base, head) if request["selection"] or not quick else []
         if not quick:
-            send({"type": "change", "id": request_id, "head": head, "base": base, "files": files})
+            send({**describe_change(environment, details, head, base, files), "id": request_id})
         cwd = path
         if isolated:
             worktree = worktree_path(repo, pr)
@@ -297,6 +327,7 @@ def run(config, message):
             cwd = worktree
         if state["cancelled"]:
             raise InterruptedError
+        editing = None
         selection = describe_selection(environment, path, head, base, files, request["selection"]) if request["selection"] else None
         context = "" if resumed else prompts.context_block(engine, access, repo, pr, details, head, base, isolated)
         history = [] if resumed else request["history"]
@@ -307,6 +338,11 @@ def run(config, message):
                 prompt = prompts.follow_up_prompt(access, selection, request["text"])
             else:
                 prompt = prompts.ask_prompt(context, history, selection, request["text"])
+        elif mode == "fix":
+            send({"type": "step", "id": request_id, "text": "Preparing the branch"})
+            cwd, branch, in_clone = fix_place(environment, request, details, head)
+            editing = prompts.fix_commands(branch, in_clone)
+            prompt = prompts.fix_prompt(context, history, branch, in_clone, request["text"])
         elif mode == "update":
             since = request["since"] if has_commit(environment, path, request["since"]) else None
             if since and head and head.startswith(since):
@@ -324,7 +360,7 @@ def run(config, message):
             raise InterruptedError
         send({"type": "step", "id": request_id, "text": f"Starting {engine.label}"})
         selected_model = None if request["model"] == DEFAULT_MODEL else request["model"]
-        outcome = run_engine(config, environment, request_id, engine, access, isolated, selected_model, cwd, prompt, session_id)
+        outcome = run_engine(config, environment, request_id, engine, access, isolated, editing, selected_model, cwd, prompt, session_id)
     except InterruptedError:
         outcome = {"type": "done", "cancelled": True}
     except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:

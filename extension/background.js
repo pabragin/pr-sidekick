@@ -6,6 +6,7 @@ const MAX_HISTORY_TURNS = 6
 const MAX_HISTORY_ANSWER_CHARS = 12000
 const HEAD_CHECK_INTERVAL_MS = 60000
 const REVIEWING_MODES = ['review', 'update']
+const FRESH_SESSION_MODES = ['review', 'fix']
 
 const runs = new Map()
 const headChecks = new Map()
@@ -91,7 +92,7 @@ async function launch(current, path) {
   if (!isActive(current) || !current.port) return
   const resumable =
     current.resumable &&
-    current.mode !== 'review' &&
+    !FRESH_SESSION_MODES.includes(current.mode) &&
     chat.sessionId &&
     chat.sessionEngine === current.engine &&
     chat.sessionPlace === current.place
@@ -143,7 +144,7 @@ function appendText(current, message) {
   return updateChat(current.pr.key, chat => {
     const last = chat.entries[chat.entries.length - 1]
     if (message.append && last && last.kind === 'text') last.text += message.text
-    else chat.entries.push({ kind: 'text', text: message.text, engine: current.engine })
+    else chat.entries.push({ kind: 'text', text: message.text, engine: current.engine, mode: current.mode })
   })
 }
 
@@ -151,6 +152,8 @@ function recordChange(current, message) {
   return updateChat(current.pr.key, chat => {
     chat.head = message.head
     chat.files = message.files
+    chat.own = Boolean(message.own)
+    chat.fixable = Boolean(message.fixable)
     if (message.head) chat.latestHead = message.head
     if (message.head && REVIEWING_MODES.includes(current.mode)) chat.reviewHead = message.head
   })
@@ -225,11 +228,12 @@ async function startRun(pullRequest, request) {
   current.model = selection.model
   current.resumable = !engine || engine.resumable !== false
   current.worktree = Boolean(options.worktree) && !current.action
-  current.place = current.worktree ? 'worktree' : 'clone'
+  current.place = current.mode === 'fix' ? 'fix' : current.worktree ? 'worktree' : 'clone'
   await updateChat(key, chat => {
     if (current.mode === 'review') Object.assign(chat, newChat(), { folder: chat.folder })
     chat.entries.push({ kind: 'user', text: describeRequest(pullRequest, request) })
     if (REVIEWING_MODES.includes(current.mode)) chat.hasReview = true
+    if (request.finding) chat.posted = [...(chat.posted || []), request.finding]
     chat.running = true
     chat.startedAt = Date.now()
   })

@@ -2,6 +2,8 @@ const SCROLL_STICK_DISTANCE_PX = 80
 const TIMER_INTERVAL_MS = 1000
 const SHORT_COMMIT_CHARS = 7
 const MAX_RECENT_STORED = 8
+const REVEAL_RETRIES = 10
+const REVEAL_RETRY_MS = 500
 const WAITING_ENTRY_KINDS = ['clone', 'choices']
 const LINE_ANCHOR_PATTERN = /^#diff-([0-9a-f]{64})([LR])(\d+)(?:-[LR](\d+))?$/
 const DIFF_PAGE_PATTERN = /^(https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+\/(?:files|changes))(?:[?#]|$)/
@@ -35,6 +37,13 @@ const FILES_STARTER = {
     'Which changed files deserve my attention first? Rank the files of this pull request by how much they matter for reviewing it: core logic, behaviour changes, security, data and public API first. Leave out lockfiles, generated code, snapshots, formatting-only changes and plain renames. Answer with a numbered list and nothing else: each item is the path with the line of the hunk that matters most, written as `path:line`, then one short sentence on why it matters.',
 }
 const CI_LABEL = 'Check CI'
+const FINDING_MODES = ['review', 'update']
+const COPIED_MS = 1500
+const OWN_PR_HIDDEN_ACTIONS = ['Approve', 'Request changes']
+const FIX_ALL_LABEL = 'Fix all findings'
+const FIX_PROMPT_INTRO =
+  'Fix this review finding. Make the smallest change that fixes it, keep the conventions of the repository, and add or update a test when there are tests for this code.'
+const FINDING_POST_PROMPT = `Post only this one finding to this pull request on GitHub as a single review comment: inline on its file and line when the line is in the diff, otherwise as a general comment on the pull request. Post nothing else. ${REVIEW_WORDING} Then give me the link.`
 const FALLBACK_ENGINES = [
   { id: 'claude', label: 'Claude', state: 'ready', available: true, fix: [], models: [{ id: 'default', label: 'Default' }] },
 ]
@@ -75,6 +84,7 @@ const view = {
   options: {},
   pageText: '',
   dismissedAnchor: null,
+  pendingReveal: null,
   anchors: new Map(),
   anchoredFiles: null,
   renderedId: null,
@@ -283,6 +293,53 @@ function appendLimit(entry) {
   elements.transcript.append(callout)
 }
 
+function findingActions(entry, index, item, number) {
+  const source = findingSource(entry.text, item)
+  const row = element('div', 'finding-actions')
+  const copy = element('button', 'link', 'Copy')
+  copy.type = 'button'
+  copy.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(source)
+    copy.textContent = 'Copied'
+    setTimeout(() => (copy.textContent = 'Copy'), COPIED_MS)
+  })
+  const post = element('button', 'link finding-post', 'Post to PR')
+  post.type = 'button'
+  post.dataset.posts = 'true'
+  post.dataset.finding = `${index}:${number}`
+  post.addEventListener('click', () => {
+    start({
+      mode: 'ask',
+      text: `${FINDING_POST_PROMPT}\n\n<finding>\n${source}\n</finding>`,
+      label: `Post finding ${number}`,
+      action: true,
+      finding: post.dataset.finding,
+    })
+  })
+  const fix = element('button', 'link finding-fix', 'Fix')
+  fix.type = 'button'
+  fix.dataset.posts = 'true'
+  fix.addEventListener('click', () => start({ mode: 'fix', text: source, label: `Fix finding ${number}`, action: true }))
+  const fixPrompt = element('button', 'link finding-fix-prompt', 'Copy fix prompt')
+  fixPrompt.type = 'button'
+  fixPrompt.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(`${FIX_PROMPT_INTRO} It is from the review of ${view.url.split('#')[0]}\n\n${source}`)
+    fixPrompt.textContent = 'Copied'
+    setTimeout(() => (fixPrompt.textContent = 'Copy fix prompt'), COPIED_MS)
+  })
+  row.append(copy, post, fix, fixPrompt)
+  return row
+}
+
+function renderAnswer(entry, index) {
+  const container = renderMarkdown(entry.text)
+  if (!FINDING_MODES.includes(entry.mode)) return container
+  container.querySelectorAll(':scope > ol > li[data-lines]').forEach((item, position) => {
+    item.append(findingActions(entry, index, item, position + 1))
+  })
+  return container
+}
+
 function appendEntry(entry, index) {
   if (entry.kind === 'step') {
     appendStep(entry)
@@ -304,7 +361,7 @@ function appendEntry(entry, index) {
   } else if (entry.kind === 'text') {
     const author = view.engines.find(engine => engine.id === entry.engine)
     const message = element('div', 'message assistant')
-    message.append(element('div', 'comment-header', author ? author.label : 'Agent'), renderMarkdown(entry.text))
+    message.append(element('div', 'comment-header', author ? author.label : 'Agent'), renderAnswer(entry, index))
     elements.transcript.append(message)
     view.textMessage = message
     view.textIndex = index
@@ -334,7 +391,7 @@ function resetTranscript() {
 function refreshGrowingText(chat) {
   const growing = chat.entries[view.textIndex]
   if (!growing || growing.kind !== 'text' || growing.text.length === view.textLength) return
-  view.textMessage.querySelector('.markdown').replaceWith(renderMarkdown(growing.text))
+  view.textMessage.querySelector('.markdown').replaceWith(renderAnswer(growing, view.textIndex))
   view.textLength = growing.text.length
 }
 
@@ -359,7 +416,7 @@ function renderEmpty() {
   elements.working.hidden = true
   elements.emptyTitle.textContent = view.pr ? 'Review this pull request?' : 'No pull request here'
   elements.emptyText.textContent = view.pr
-    ? 'Runs in your local clone, with the project instructions and memory.'
+    ? 'Runs in your local clone, with the project instructions and memory. On your own pull request it can also fix what it finds.'
     : 'Open a pull request on GitHub to review it.'
   elements.review.textContent = view.pr ? `Review ${view.pr.label}` : ''
 }
@@ -393,7 +450,16 @@ function syncControls() {
   const reviewed = Boolean(lastEntry && lastEntry.completed && view.chat.hasReview)
   const showActions = reviewed && !running && Boolean(view.pr)
   elements.actions.hidden = !showActions
-  for (const button of elements.actions.querySelectorAll('[data-posts]')) button.disabled = Boolean(engine.readonly)
+  const posted = (view.chat && view.chat.posted) || []
+  for (const button of document.querySelectorAll('[data-posts]')) button.disabled = Boolean(engine.readonly) || running
+  for (const button of elements.transcript.querySelectorAll('.finding-post')) {
+    button.textContent = posted.includes(button.dataset.finding) ? 'Post again' : 'Post to PR'
+  }
+  const fixable = Boolean(view.chat && view.chat.fixable)
+  const own = Boolean(view.chat && view.chat.own)
+  for (const button of document.querySelectorAll('.finding-fix, [data-fix-all]')) button.hidden = !fixable
+  for (const button of elements.transcript.querySelectorAll('.finding-fix-prompt')) button.hidden = fixable
+  for (const button of elements.actions.querySelectorAll('[data-reviewer]')) button.hidden = own
   elements.actionsNote.hidden = !showActions || !engine.readonly
   elements.actionsNote.textContent = `${engine.label} runs read-only here. Pick another agent to post the review; it gets this conversation as context.`
   elements.newReview.hidden = !hasEntries() || running
@@ -475,25 +541,39 @@ function resizeInput() {
   elements.input.style.height = `${elements.input.scrollHeight}px`
 }
 
-async function openFile(path, line) {
+function sendReveal(tabId, reveal, attempt = 0) {
+  chrome.tabs.sendMessage(tabId, reveal).catch(() => {
+    if (attempt < REVEAL_RETRIES) setTimeout(() => sendReveal(tabId, reveal, attempt + 1), REVEAL_RETRY_MS)
+  })
+}
+
+async function openFile(path, line, endLine) {
   if (!view.pr || view.tabId === null) return
   const { repo, number } = view.pr
   const files = (view.chat && view.chat.files) || []
   const head = view.chat && view.chat.head
   if (files.length && !files.includes(path) && head) {
     const encoded = path.split('/').map(encodeURIComponent).join('/')
-    chrome.tabs.create({ url: `https://github.com/${repo}/blob/${head}/${encoded}#L${line}` })
+    const lines = endLine > line ? `L${line}-L${endLine}` : `L${line}`
+    chrome.tabs.create({ url: `https://github.com/${repo}/blob/${head}/${encoded}#${lines}` })
     return
   }
-  const onDiff = (view.url || '').match(DIFF_PAGE_PATTERN)
-  const page = onDiff ? onDiff[1] : `https://github.com/${repo}/pull/${number}/files`
-  chrome.tabs.update(view.tabId, { url: `${page}#diff-${await sha256(path)}R${line}` })
+  const anchor = await sha256(path)
+  const reveal = { type: 'reveal', anchor, line, endLine }
+  if (DIFF_PAGE_PATTERN.test(view.url || '')) {
+    sendReveal(view.tabId, reveal)
+    return
+  }
+  view.pendingReveal = reveal
+  chrome.tabs.update(view.tabId, { url: `https://github.com/${repo}/pull/${number}/files#diff-${anchor}R${line}` })
 }
 
 function addAction(container, label, variant, request, posts) {
   const button = element('button', `btn btn-sm ${variant}`.trim(), label)
   button.type = 'button'
   if (posts) button.dataset.posts = 'true'
+  if (OWN_PR_HIDDEN_ACTIONS.includes(label)) button.dataset.reviewer = 'true'
+  if (label === FIX_ALL_LABEL) button.dataset.fixAll = 'true'
   button.addEventListener('click', () => start(request))
   container.append(button)
 }
@@ -516,13 +596,14 @@ elements.transcript.addEventListener('click', event => {
   const link = event.target.closest('a.file-link')
   if (!link) return
   event.preventDefault()
-  openFile(link.dataset.path, link.dataset.line)
+  openFile(link.dataset.path, Number(link.dataset.line), Number(link.dataset.endLine))
 })
 
 for (const action of REVIEW_ACTIONS) {
   const posts = action.label !== 'Draft review first'
   addAction(elements.actions, action.label, action.variant, { mode: 'ask', text: action.prompt, label: action.label, action: posts }, posts)
 }
+addAction(elements.actions, FIX_ALL_LABEL, 'btn-primary', { mode: 'fix', text: '', label: FIX_ALL_LABEL, action: true }, true)
 addAction(elements.actions, CI_LABEL, '', { mode: 'ci' }, false)
 addAction(elements.starters, FILES_STARTER.label, '', { mode: 'ask', text: FILES_STARTER.prompt, label: FILES_STARTER.label }, false)
 addAction(elements.starters, CI_LABEL, '', { mode: 'ci' }, false)
@@ -530,6 +611,9 @@ addAction(elements.starters, CI_LABEL, '', { mode: 'ci' }, false)
 chrome.tabs.onActivated.addListener(refreshActiveTab)
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.url || changeInfo.status === 'loading') refreshActiveTab()
+  if (changeInfo.status !== 'complete' || tabId !== view.tabId || !view.pendingReveal) return
+  sendReveal(tabId, view.pendingReveal)
+  view.pendingReveal = null
 })
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (message.type !== 'selection' || !sender.tab || sender.tab.id !== view.tabId) return
