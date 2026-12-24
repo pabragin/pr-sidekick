@@ -2,24 +2,28 @@
 
 # PR Sidekick
 
-**The reviewer who has actually read your codebase.** One click on a GitHub pull request, issue or file, and your own local Claude Code or Codex reviews it from inside your clone, by your repository's rules, then approves or posts the findings for you.
+**The reviewer who has actually read your codebase.** AI review bots read the diff. Your coding agent has read the whole repository, knows your rules and already runs on your machine. PR Sidekick puts it in a side panel on GitHub: one click, and your own Claude Code, Codex or Cursor reviews the pull request from inside your clone, then posts, approves or fixes what it found.
 
-![Three steps: open a pull request, watch the passes, approve or post findings](docs/hero.png)
+![Three steps: open a pull request, watch the passes, then post, approve or fix each finding](docs/hero.png)
 
 > **TL;DR**
-> - **Goal:** review a PR without leaving GitHub and without explaining your project to anyone.
+> - **Goal:** review and fix pull requests and issues without leaving GitHub and without explaining your project to anyone.
 > - **How:** a browser side panel talks to a small local host that runs your agent headless in the matching clone.
 > - **Numbers:** 3 install steps, 1 click per review, a few minutes for a small PR in a large project.
 
 ## Why you might like it
 
-- **It knows the code around the diff.** The agent works in your local clone, so it can check who calls the changed method instead of guessing from the page.
+- **It knows the code around the diff.** The agent works in your local clone, so it checks who calls the changed function instead of guessing from the page.
 - **It follows your rules.** `CLAUDE.md`, `AGENTS.md`, review instructions and project memory are picked up the same way as in your terminal.
 - **It shows its work.** Named passes (Correctness, Security review, Tests and conventions) tick off like checks, with a timer.
-- **It acts when you say so.** Approve, Post findings, Request changes or Draft review first: one button each.
-- **It keeps up with the PR.** New commits after a review show a notice with a button that reviews only what changed, and **Check CI** explains failing checks.
-- **It is not married to one vendor.** Claude Code, Codex and Cursor work, and when one hits its limit you continue with another, which gets the conversation so far.
+- **Every finding is actionable.** Each one links to its line on the page and has its own buttons: copy it, post it as a comment, or fix it.
+- **It acts when you say so.** Approve, request changes or post the whole review in one click. On your own pull request it commits the fix and pushes.
+- **It works on issues too.** Investigate an issue, post the answer, or open a draft pull request that fixes it. On any code page, ask about what you are looking at.
+- **It keeps up.** New commits get a review of only what changed, and **Check CI** says whether a failing check is your change or a flaky test.
+- **It is not married to one vendor.** Claude Code, Codex and Cursor work, each with its own current model list. When one hits its limit you continue with another, which gets the conversation so far.
 - **Nothing new to sign up for.** Your agents, your subscriptions, your machine. No server, no API key, no open port.
+
+![An issue being investigated, the agent menu with the state of each agent, and the model menu](docs/more.png)
 
 ## Install
 
