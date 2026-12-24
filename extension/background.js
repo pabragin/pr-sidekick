@@ -16,7 +16,7 @@ const FRESH_SESSION_MODES = ['review', 'fix', 'threads']
 const EDITING_MODES = ['fix', 'threads']
 
 const runs = new Map()
-const unseen = new Set()
+const unseen = new Map()
 const headChecks = new Map()
 let queue = Promise.resolve()
 
@@ -52,9 +52,42 @@ function isActive(current) {
   return runs.get(current.pr.key) === current
 }
 
+function pageUrl(page) {
+  const base = `https://github.com/${page.repo}`
+  if (page.kind === PULL_REQUEST) return `${base}/pull/${page.number}`
+  return page.kind === ISSUE ? `${base}/issues/${page.number}` : base
+}
+
+function activityNow() {
+  const activity = {}
+  for (const [key, page] of unseen) activity[key] = { label: page.label, url: pageUrl(page), state: RUN_DONE }
+  for (const [key, current] of runs) activity[key] = { label: current.pr.label, url: pageUrl(current.pr), state: RUN_RUNNING }
+  return activity
+}
+
+async function markTabs(activity) {
+  const { tabs = {} } = await chrome.storage.session.get('tabs')
+  for (const [tabId, key] of Object.entries(tabs)) {
+    const state = activity[key] ? activity[key].state : null
+    chrome.tabs.sendMessage(Number(tabId), { type: 'run-state', state }).catch(() => {})
+  }
+}
+
 function syncBadge() {
+  const activity = activityNow()
   chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR })
   chrome.action.setBadgeText({ text: runs.size ? String(runs.size) : unseen.size ? BADGE_DONE : '' })
+  chrome.storage.session.set({ activity })
+  markTabs(activity)
+}
+
+async function restoreUnseen() {
+  const { activity = {} } = await chrome.storage.session.get('activity')
+  for (const [key, item] of Object.entries(activity)) {
+    const page = parsePage(item.url)
+    if (item.state === RUN_DONE && page && !unseen.has(key)) unseen.set(key, page)
+  }
+  syncBadge()
 }
 
 async function notify(current, entry) {
@@ -67,7 +100,7 @@ async function notify(current, entry) {
 }
 
 function announce(current, entry) {
-  unseen.add(current.pr.key)
+  unseen.set(current.pr.key, current.pr)
   setTimeout(() => notify(current, entry), SEEN_GRACE_MS)
 }
 
@@ -94,6 +127,7 @@ function watchNotifications() {
 }
 
 watchNotifications()
+restoreUnseen()
 chrome.permissions.onAdded.addListener(watchNotifications)
 
 function release(current) {
@@ -327,10 +361,14 @@ function trackTab(tabId, url) {
     if (current) tabs[tabId] = current
     else delete tabs[tabId]
     await chrome.storage.session.set({ tabs })
-    if (!previous || Object.values(tabs).includes(previous)) return
+    if (!previous || Object.values(tabs).includes(previous)) {
+      markTabs(activityNow())
+      return
+    }
     const abandoned = runs.get(previous)
     if (abandoned) release(abandoned)
     await chrome.storage.session.remove(chatStorageKey(previous))
+    markSeen(previous)
   })
 }
 
@@ -437,6 +475,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   }
   if (message.type === 'queue') {
     askHost({ type: 'queue' }, ['queue'], answer => respond({ items: answer.items }), () => respond({ items: null }))
+    return true
+  }
+  if (message.type === 'ownership') {
+    const request = { type: 'ownership', repo: message.repo, pr: message.pr }
+    askHost(request, ['ownership'], answer => respond({ own: answer.own, fixable: answer.fixable }), () => respond({}))
     return true
   }
   if (message.type === 'seen') markSeen(message.key)

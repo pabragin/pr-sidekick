@@ -25,6 +25,8 @@ const MARK_PATH =
 
 let reportedSelection = ''
 let ownButton = null
+const TITLE_MARKS = { running: '⏳ ', done: '✅ ' }
+let titleMark = ''
 let syncTimer = null
 let selectionTimer = null
 
@@ -41,6 +43,12 @@ function createMark() {
   path.setAttribute('stroke-linejoin', 'round')
   icon.append(path)
   return icon
+}
+
+function markTitle(state) {
+  const bare = titleMark && document.title.startsWith(titleMark) ? document.title.slice(titleMark.length) : document.title
+  titleMark = TITLE_MARKS[state] || ''
+  document.title = titleMark + bare
 }
 
 function isAlive() {
@@ -78,6 +86,7 @@ function syncButton() {
     retire()
     return
   }
+  if (titleMark && !document.title.startsWith(titleMark)) document.title = titleMark + document.title
   const existing = document.getElementById(BUTTON_ID)
   const label = pageButtonLabel()
   const current = existing && existing === ownButton && existing.dataset.label === label
@@ -185,6 +194,7 @@ async function revealLine({ anchor, line, endLine }) {
 syncButton()
 syncTimer = setInterval(syncButton, LOCATION_CHECK_INTERVAL_MS)
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'run-state') markTitle(message.state)
   if (message.type !== 'reveal') return false
   revealLine(message).then(respond)
   return true

@@ -141,6 +141,7 @@ The panel also works outside pull requests, in the same local clone:
 
 - **Review queue:** on a page that is not a repository, issue or pull request, for example the GitHub home page, the panel lists the open pull requests that wait for your review (`gh search prs --review-requested=@me`, drafts left out, at most 20). A click opens the pull request in the tab.
 - **Badge:** the toolbar icon shows how many requests are running, and a check mark when one has finished and you have not looked at it yet.
+- **Where to look:** the tab of such a page gets ⏳ or ✅ in front of its title, and the panel shows a strip for every other page with a running or finished request; a click on the strip switches to that tab.
 - **Notify when done** (agent menu, off by default): a system notification when a request ends while the panel shows another page. Turning it on asks the browser for the notifications permission; a click on the notification opens the tab of that page.
 
 ## Several pull requests at once
@@ -192,7 +193,7 @@ Each finding of a review has its own links:
 - **Fix** (your own pull request) or **Copy fix prompt** (someone else's): see "Fixing your own pull request".
 - **Dismiss:** folds the finding into one grey line with **Restore**, and remembers it for this repository in the browser (the last 30), so later reviews are told not to repeat it. The agent menu shows how many are kept and has **Forget them**.
 
-**Write the description** on the start screen of a pull request drafts a title and a description from the diff and commits, following the repository's template. On your own pull request **Update the pull request** then sets them with `gh pr edit`.
+**Write the description** on the start screen of your own pull request drafts a title and a description from the diff and commits, following the repository's template. **Update the pull request** then sets them with `gh pr edit`.
 
 The review prompt asks for one numbered list with one finding per item, each starting with its severity (Critical, High, Medium or Low), so the panel can tell the findings apart.
 
@@ -212,11 +213,12 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 
 ## Review comments on your pull request
 
-**Address review comments** is on the start screen of a pull request and in the row under an answer. The host reads the unresolved review threads with `gh api graphql` (at most 50 threads, 20 comments each) and gives them to the agent as untrusted text.
+**Address review comments** is on the start screen of your own pull request and in the row under an answer; the panel asks the host whose pull request it is when the page opens. The host reads the unresolved review threads with `gh api graphql` (at most 50 threads, 20 comments each) and gives them to the agent as untrusted text.
 
 - **Your own pull request:** the agent checks each comment against the code, fixes what is right, one commit per thread or group of threads, and pushes to the branch, with the same place and permissions as **Fix**. It changes nothing for a question, for a comment it disagrees with or for one the code already addresses. It reports every thread with what it did and a draft reply.
 - **Reply in the threads:** appears after that. The agent posts each drafted reply in its thread; it does not resolve threads.
-- **Someone else's pull request, or a read-only agent:** the agent only lists the threads: what is asked and whether the current code already addresses it.
+- **A fork or a read-only agent:** the agent only lists the threads: what is asked and whether the current code already addresses it.
+- **Someone else's pull request:** there is no button; ask about the review comments in the composer.
 - **Nothing to do:** with no unresolved threads the panel says so and no agent is started.
 
 ## Agents and models

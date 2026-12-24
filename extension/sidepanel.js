@@ -120,6 +120,7 @@ const DESCRIPTION_LABEL = 'Write the description'
 const DESCRIPTION_PROMPT =
   'Draft a title and a description for this pull request from its diff and its commits. Follow the pull request template and the style of this repository, write it the way I would write it myself, with no mention of AI or of this tool. Show me the title and the description exactly as they would appear. Do not change anything on GitHub yet.'
 const DESCRIPTION_UPDATE_LABEL = 'Update the pull request'
+const AUTHOR_ACTIONS = [THREADS_LABEL, DESCRIPTION_LABEL, DESCRIPTION_UPDATE_LABEL]
 const DESCRIPTION_UPDATE_PROMPT =
   'Set the title and the description of this pull request on GitHub to the ones you drafted above, with `gh pr edit`. Change nothing else. Then give me the link.'
 const THREADS_REPLY_PROMPT =
@@ -141,6 +142,7 @@ const elements = {
   review: document.getElementById('review-button'),
   starters: document.getElementById('starters'),
   queue: document.getElementById('queue'),
+  activity: document.getElementById('activity'),
   queueList: document.getElementById('queue-list'),
   transcript: document.getElementById('transcript'),
   working: document.getElementById('working'),
@@ -177,6 +179,9 @@ const view = {
   options: {},
   host: null,
   dismissed: [],
+  activity: {},
+  tabs: {},
+  owners: {},
   queue: [],
   queueAt: 0,
   seenMark: '',
@@ -470,6 +475,43 @@ function setNotify(wanted) {
   chrome.permissions.request({ permissions: ['notifications'] }, granted => setOption('notify', Boolean(granted)))
 }
 
+function showPage(key, url) {
+  const tabId = Object.keys(view.tabs).find(id => view.tabs[id] === key)
+  if (!tabId) return chrome.tabs.create({ url })
+  chrome.tabs.update(Number(tabId), { active: true }, tab => tab && chrome.windows.update(tab.windowId, { focused: true }))
+}
+
+function renderActivity() {
+  const others = Object.entries(view.activity).filter(([key]) => !view.pr || key !== view.pr.key)
+  elements.activity.hidden = others.length === 0
+  elements.activity.replaceChildren(
+    ...others.map(([key, item]) => {
+      const done = item.state === RUN_DONE
+      const row = element('button', done ? 'activity-item done' : 'activity-item')
+      row.type = 'button'
+      row.title = 'Go to this tab'
+      row.append(element('span', 'activity-state', done ? 'Finished' : 'Running'), element('span', 'activity-label', item.label), element('span', 'activity-go', 'Show'))
+      row.addEventListener('click', () => showPage(key, item.url))
+      return row
+    }),
+  )
+}
+
+function isOwn() {
+  if (view.chat && view.chat.own !== undefined) return Boolean(view.chat.own)
+  return Boolean(view.pr && view.owners[view.pr.key] && view.owners[view.pr.key].own)
+}
+
+function loadOwnership() {
+  if (pageKind() !== PULL_REQUEST || view.owners[view.pr.key]) return
+  const { key, repo, number } = view.pr
+  view.owners[key] = {}
+  chrome.runtime.sendMessage({ type: 'ownership', repo, pr: number }, answer => {
+    view.owners[key] = answer || {}
+    syncControls()
+  })
+}
+
 function renderQueue() {
   const items = view.pr || needsSetup() ? [] : view.queue
   elements.queue.hidden = items.length === 0
@@ -721,7 +763,7 @@ function syncControls() {
     button.textContent = posted.includes(button.dataset.finding) ? 'Post again' : 'Post to PR'
   }
   const fixable = Boolean(view.chat && view.chat.fixable)
-  const own = Boolean(view.chat && view.chat.own)
+  const own = isOwn()
   for (const button of elements.transcript.querySelectorAll('.finding-fix')) button.hidden = !fixable
   for (const button of elements.transcript.querySelectorAll('.finding-fix-prompt')) button.hidden = fixable
   for (const button of elements.actions.querySelectorAll('button')) {
@@ -735,7 +777,9 @@ function syncControls() {
   elements.newReview.textContent = pageKind() === PULL_REQUEST ? 'New review' : 'New chat'
   elements.review.hidden = pageKind() !== PULL_REQUEST || needsSetup()
   elements.starters.hidden = !view.pr || needsSetup()
-  for (const button of elements.starters.querySelectorAll('[data-kind]')) button.hidden = button.dataset.kind !== pageKind()
+  for (const button of elements.starters.querySelectorAll('[data-kind]')) {
+    button.hidden = button.dataset.kind !== pageKind() || (Boolean(button.dataset.author) && !own)
+  }
 }
 
 function render() {
@@ -748,6 +792,7 @@ function render() {
   const place = (view.options.worktree ? ' · isolated worktree' : '') + readOnly
   elements.footnote.textContent = folder ? `Runs locally in ${folder}${place}` : `Runs locally with your own coding agent${place}`
   renderSetup()
+  renderActivity()
   renderQueue()
   reportSeen()
   renderStale()
@@ -770,6 +815,7 @@ async function loadChat() {
   if (!view.pr || view.pr.key !== key) return
   view.dismissed = kept[dismissedKey] || []
   view.chat = stored[chatStorageKey(key)] || null
+  loadOwnership()
   render()
   checkHead()
 }
@@ -884,7 +930,7 @@ function addAction(container, label, variant, request, posts, kind, needs) {
   if (posts) button.dataset.posts = 'true'
   if (OWN_PR_HIDDEN_ACTIONS.includes(label)) button.dataset.reviewer = 'true'
   if (label === FIX_ALL_LABEL) button.dataset.fixAll = 'true'
-  if (label === DESCRIPTION_UPDATE_LABEL) button.dataset.author = 'true'
+  if (AUTHOR_ACTIONS.includes(label)) button.dataset.author = 'true'
   button.addEventListener('click', () => start(request))
   container.append(button)
 }
@@ -969,6 +1015,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
     return
   }
+  if (changes.tabs) view.tabs = changes.tabs.newValue || {}
+  if (changes.activity) {
+    view.activity = changes.activity.newValue || {}
+    renderActivity()
+  }
   const chatChange = view.pr && changes[chatStorageKey(view.pr.key)]
   if (!chatChange) return
   const wasRunning = isRunning()
@@ -985,6 +1036,9 @@ async function initialize() {
   view.lastModels = local.lastModels || {}
   view.recent = local.recent || {}
   view.options = local.options || {}
+  const session = await chrome.storage.session.get(['activity', 'tabs'])
+  view.activity = session.activity || {}
+  view.tabs = session.tabs || {}
   renderPicker()
   render()
   chrome.runtime.sendMessage({ type: 'panel-opened' })

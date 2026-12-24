@@ -55,6 +55,8 @@ function chatStorageKey(key) {
   return `chat:${key}`
 }
 
+const RUN_RUNNING = 'running'
+const RUN_DONE = 'done'
 const MAX_DISMISSED = 30
 const MAX_DISMISSED_CHARS = 500
 

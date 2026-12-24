@@ -1197,3 +1197,45 @@ textarea::placeholder {
 .finding-dismissed .finding-actions .link:not(.finding-dismiss) {
   display: none;
 }
+
+#activity {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.activity-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 0;
+  background: var(--attention-subtle);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.activity-item.done {
+  background: var(--accent-subtle);
+}
+
+.activity-item + .activity-item {
+  border-top: 1px solid var(--border-muted);
+}
+
+.activity-state {
+  font-weight: 600;
+}
+
+.activity-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-go {
+  color: var(--accent);
+}

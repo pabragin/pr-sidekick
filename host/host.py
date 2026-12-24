@@ -195,6 +195,20 @@ def handle_resolve(config, message):
     send({**repos_message(config, repo, refresh=bool(message.get("refresh"))), "id": message.get("id")})
 
 
+def handle_ownership(config, message):
+    repo = str(message.get("repo", ""))
+    try:
+        pr = int(message.get("pr"))
+    except (TypeError, ValueError):
+        pr = 0
+    change = {}
+    if is_valid_repo(repo) and pr > 0:
+        environment = environment_for(config)
+        details = pull_request_details(environment, repo, pr, fields="author,headRefName,isCrossRepository")
+        change = describe_change(environment, details, None, None, [])
+    send({"type": "ownership", "id": message.get("id"), "own": bool(change.get("own")), "fixable": bool(change.get("fixable"))})
+
+
 def handle_queue(config, message):
     send({"type": "queue", "id": message.get("id"), "items": review_queue(environment_for(config))})
 
@@ -633,6 +647,7 @@ HANDLERS = {
     "link": handle_link,
     "update": handle_update,
     "queue": handle_queue,
+    "ownership": handle_ownership,
     "locate": handle_locate,
     "run": handle_run,
     "clone": handle_clone,

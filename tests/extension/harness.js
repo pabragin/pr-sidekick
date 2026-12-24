@@ -57,7 +57,7 @@ function loadBackground(local = {}) {
     ports.push(port)
     return port
   }
-  const shown = { badge: '', notifications: [], cleared: [] }
+  const shown = { badge: '', notifications: [], cleared: [], marks: [] }
   const chrome = {
     storage: { local: storageArea(data.local), session: storageArea(data.session) },
     runtime: {
@@ -75,7 +75,12 @@ function loadBackground(local = {}) {
       onClicked: { addListener() {} },
     },
     permissions: { onAdded: { addListener() {} } },
-    tabs: { onUpdated: { addListener() {} }, onRemoved: { addListener() {} }, query: async () => [] },
+    tabs: {
+      onUpdated: { addListener() {} },
+      onRemoved: { addListener() {} },
+      query: async () => [],
+      sendMessage: async (tabId, message) => shown.marks.push([tabId, message.state]),
+    },
     scripting: { insertCSS: async target => injected.push(target), executeScript: async target => injected.push(target) },
   }
   const context = vm.createContext({ chrome, crypto: webcrypto, console, setTimeout, clearTimeout, Date, Promise })
