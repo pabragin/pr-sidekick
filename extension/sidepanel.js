@@ -582,31 +582,42 @@ function loadLocalMedia(path) {
   })
 }
 
-function mediaElement(media, source, onFailure) {
+function hideSource(container, source) {
+  for (const mention of container.querySelectorAll('.media-source')) {
+    if (mention.dataset.source !== source) continue
+    mention.hidden = true
+    const block = mention.closest('p')
+    const empty = node => (node.nodeType === Node.TEXT_NODE ? !node.textContent.trim() : node.hidden)
+    if (block && [...block.childNodes].every(empty)) block.hidden = true
+  }
+}
+
+function mediaElement(media, source, onFailure, onReady) {
   const shown = element(media.video ? 'video' : 'img', 'media')
   if (media.video) {
     shown.controls = true
     shown.preload = 'metadata'
   } else shown.alt = source
+  shown.addEventListener(media.video ? 'loadedmetadata' : 'load', onReady)
   shown.addEventListener('error', onFailure)
   shown.src = media.url
   return shown
 }
 
-function showMedia(slot, source) {
+function showMedia(slot, source, container) {
   const media = loadedMedia.get(source)
   const retryAsPicture = () => {
     if (!media.video || !media.remote) return slot.replaceChildren(element('span', 'callout-detail', 'This file could not be shown here.'))
     loadedMedia.set(source, { ...media, video: false })
-    showMedia(slot, source)
+    showMedia(slot, source, container)
   }
-  slot.replaceChildren(mediaElement(media, source, retryAsPicture))
+  slot.replaceChildren(mediaElement(media, source, retryAsPicture, () => media.remote && hideSource(container, source)))
 }
 
-function mediaSlot(source) {
+function mediaSlot(source, container) {
   const slot = element('div', 'media-slot')
   if (loadedMedia.has(source)) {
-    showMedia(slot, source)
+    showMedia(slot, source, container)
     return slot
   }
   const show = element('button', 'link', mediaLabel(source))
@@ -616,7 +627,7 @@ function mediaSlot(source) {
     show.textContent = 'Loading…'
     try {
       loadedMedia.set(source, source.startsWith('https://') ? { url: source, video: true, remote: true } : await loadLocalMedia(source))
-      showMedia(slot, source)
+      showMedia(slot, source, container)
     } catch (error) {
       slot.replaceChildren(element('span', 'callout-detail', error.message))
     }
@@ -631,15 +642,27 @@ function decorateMedia(container) {
   while (walker.nextNode()) {
     const node = walker.currentNode
     if (node.parentElement.closest('a, pre')) continue
-    for (const match of node.textContent.matchAll(MEDIA_PATTERN)) found.push([node.parentElement.closest(MEDIA_BLOCKS) || container, match[0]])
+    const block = node.parentElement.closest(MEDIA_BLOCKS) || container
+    for (const match of node.textContent.matchAll(MEDIA_PATTERN)) found.push([block, match[0], node, match.index])
+  }
+  for (const [, source, node, index] of [...found].reverse()) {
+    if (!source.startsWith('https://')) continue
+    const range = document.createRange()
+    range.setStart(node, index)
+    range.setEnd(node, index + source.length)
+    const mention = element('span', 'media-source')
+    mention.dataset.source = source
+    range.surroundContents(mention)
   }
   const seen = new Set()
+  const last = new Map()
   for (const [block, source] of found) {
     if (seen.has(source)) continue
     seen.add(source)
-    const slot = mediaSlot(source)
+    const slot = mediaSlot(source, container)
     if (block === container || block.matches('td, th, li')) block.append(slot)
-    else block.after(slot)
+    else (last.get(block) || block).after(slot)
+    last.set(block, slot)
   }
 }
 
