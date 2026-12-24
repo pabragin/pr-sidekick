@@ -8,7 +8,7 @@
 
 > **TL;DR**
 > - **Goal:** review a PR without leaving GitHub and without explaining your project to anyone.
-> - **How:** a Chrome side panel talks to a small local host that runs your agent headless in the matching clone.
+> - **How:** a browser side panel talks to a small local host that runs your agent headless in the matching clone.
 > - **Numbers:** 3 install steps, 1 click per review, a few minutes for a small PR in a large project.
 
 ## Why you might like it
@@ -17,12 +17,13 @@
 - **It follows your rules.** `CLAUDE.md`, `AGENTS.md`, review instructions and project memory are picked up the same way as in your terminal.
 - **It shows its work.** Named passes (Correctness, Security review, Tests and conventions) tick off like checks, with a timer.
 - **It acts when you say so.** Approve, Post findings, Request changes or Draft review first: one button each.
-- **It is not married to one vendor.** Claude Code and Codex both work, and when one hits its limit you continue with the other.
+- **It keeps up with the PR.** New commits after a review show a notice with a button that reviews only what changed, and **Check CI** explains failing checks.
+- **It is not married to one vendor.** Claude Code, Codex and Cursor work, and when one hits its limit you continue with another, which gets the conversation so far.
 - **Nothing new to sign up for.** Your agents, your subscriptions, your machine. No server, no API key, no open port.
 
 ## Install
 
-**You need:** macOS, Google Chrome, [GitHub CLI](https://cli.github.com) signed in (`gh auth status`), and Claude Code or Codex.
+**You need:** macOS or Linux, a Chromium browser (Chrome, Edge, Brave or Chromium), [GitHub CLI](https://cli.github.com) signed in (`gh auth status`), and at least one of Claude Code, Codex or the Cursor CLI.
 
 1. Clone the repository and run the installer:
 
@@ -32,9 +33,9 @@
    ./install.sh
    ```
 
-   It registers the local host for Chrome and writes `host/config.json`. To scan other folders for your clones, pass them: `./install.sh ~/Documents ~/code`.
+   It registers the local host for every supported browser it finds and writes `host/config.json`. To scan other folders for your clones, pass them: `./install.sh ~/Documents ~/code`.
 
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
+2. Open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
 
    ![Chrome extensions page with Developer mode on and the Load unpacked button](docs/install-load-unpacked.png)
 
@@ -42,11 +43,11 @@
 
    ![The Review with Sidekick button on a pull request page](docs/button.png)
 
-To remove it, run `./uninstall.sh` and delete the extension on `chrome://extensions`.
+To remove it, run `./uninstall.sh` and delete the extension on the browser's extensions page.
 
 ### Or let your agent install it
 
-Paste this into Claude Code or Codex:
+Paste this into Claude Code, Codex or Cursor:
 
 ```text
 Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
@@ -60,16 +61,19 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
 
 | Part | File | Role |
 |---|---|---|
-| Page button | `extension/content.js` | Shows **Review with Sidekick** on `github.com/<org>/<repo>/pull/<n>` pages |
-| Background | `extension/background.js` | Owns the run: talks to the host, stores each PR's chat, forgets it when the PR page is left |
-| Side panel | `extension/sidepanel.js` | Shows the chat of the PR in the active tab, the agent and model picker and the composer |
-| Native host | `host/host.py` | Finds the local clone, fetches the PR, runs the selected agent |
-| Agents | `host/engines.py` | One class per agent: command line, read-only setup, output parsing, model list |
+| Page button | `extension/content.js` | Shows **Review with Sidekick** on `github.com/<org>/<repo>/pull/<n>` pages and reports the text selected on the page |
+| Background | `extension/background.js` | Owns the runs (one per PR, up to 3 at once): talks to the host, stores each PR's chat, forgets it when the PR page is left |
+| Side panel | `extension/sidepanel.js`, `extension/picker.js` | Shows the chat of the PR in the active tab, the agent and model menus and the composer |
+| Native host | `host/host.py` | Runs one request: finds the clone, fetches the PR, builds the prompt, runs the selected agent |
+| Git | `host/checkout.py` | Clone lookup, PR refs, changed files, selected lines, isolated worktrees |
+| CI | `host/checks.py` | Failing checks, log tails with secrets masked, base branch failure rate |
+| Prompts | `host/prompts.py` | The review, question, new commits and CI prompts |
+| Agents | `host/engines.py`, `host/acp.py` | One class per agent: command line, read-only setup, output parsing, sign-in check, model list |
 
 1. The host scans the configured folders (3 levels deep) for git checkouts and matches `remote.origin.url` to the repository in the URL. Main clones win over linked worktrees. When no clone is found, the panel offers to clone the repository into one of the configured folders with `gh repo clone` and then continues.
 2. It reads the PR title and description with `gh` and fetches the PR head and base into `refs/pr-sidekick/pr-<n>-head` and `-base`. No branch and no working tree file is touched.
 3. It runs the selected agent headless in that folder with the diff range in the prompt and streams steps and text to the panel.
-4. Follow-up questions resume the same session. A question asked with another agent starts a new session for that agent.
+4. Follow-up questions resume the same session. A question asked with another agent starts a new session for that agent and passes it the earlier questions and answers as context.
 
 ## Chat lifetime
 
@@ -77,10 +81,28 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
 - **Forgotten:** the chat of a PR is deleted when no tab shows that PR any more (navigation away, tab closed) and when the browser closes. A review still running for it is stopped.
 - **New review:** replaces the PR's chat with a fresh review.
 
+## Several pull requests at once
+
+- **One run per PR:** each PR has its own run and its own host process. Up to 3 PRs run at the same time; a fourth start shows a notice.
+- **Same repository:** PRs of one repository share the clone. Each PR has its own refs, and in the isolated mode its own worktree.
+
+## New commits and CI
+
+- **New commits:** the panel remembers the head commit of the last review and asks GitHub for the current one when the panel or the tab is shown (at most once a minute). When they differ it shows a notice with **Review the new commits**, which reviews only `git diff <reviewed head> <new head>` and says which earlier findings are fixed. After a force push that removed the reviewed commit it reviews the PR in full.
+- **Check CI:** reads the failing checks with `gh pr checks`, the tail of each failed log with `gh run view --log-failed` (at most 6 checks, secrets masked) and how often the same workflow failed in its last 20 runs on the base branch. The agent answers for each check: caused by this PR, flaky or unclear. With no failing checks the panel says so without starting the agent.
+- **Which files matter?:** a starter question that ranks the changed files by how much they matter for the review.
+
+## Selections and file links
+
+- **Selected lines:** click a line number in the PR diff (shift-click for a range). The composer shows a chip such as `src/app.js:10-14` and the next question includes those lines, read from git.
+- **Selected text:** text selected anywhere on the PR page is attached to the next question the same way.
+- **File links:** a `path:line` in an answer is a link. A changed file opens at that line on the PR's Files changed tab, any other file opens at the PR head commit in a new tab.
+
 ## Progress display
 
 - **Stages:** a review runs in named passes (for example Reading the change, Correctness, Security review, Tests and conventions, Writing the report). Each pass is a collapsed group of steps; a security pass is always included.
-- **Steps:** Claude Code steps show the command's description, the file read or the search pattern; the raw command is in the tooltip. Codex steps show the command.
+- **Steps:** Claude Code steps show the command's description, the file read or the search pattern; the raw command is in the tooltip. Codex steps show the command. Cursor steps show the file, the search or the command.
+- **Text:** Claude Code and Cursor answers appear as they are written; a Codex answer appears when it is complete.
 - **Working line:** the current stage and the time since the request started.
 
 ## Usage limits
@@ -91,7 +113,7 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
 
 ## Review actions
 
-After a finished review the panel shows four buttons. Each one sends a fixed request to the agent in the same session.
+After a finished review the panel shows these buttons and **Check CI**. Each one sends a fixed request to the agent, in the same session when there is one.
 
 | Button | What the agent does |
 |---|---|
@@ -104,13 +126,17 @@ Anything else is asked in the composer in plain words.
 
 ## Agents and models
 
-| Agent | Models in the picker | How it is started |
+| Agent | Models in the menu | How it is started |
 |---|---|---|
 | Claude Code | Default, Fable, Opus, Sonnet, Haiku | Plain `claude -p`: the tools, MCP servers, hooks and permission mode of your terminal sessions |
 | Codex | Default | `codex exec` with `sandbox_mode="workspace-write"` and `approvals_reviewer="auto_review"` |
+| Cursor | Default and the models the Cursor CLI offers (cached for a day) | `cursor-agent acp` in ask mode, sandboxed when the CLI supports it. Always read-only: permission requests are declined, so it reviews and answers but does not post |
 
+- **Agent menu:** lists every agent with its state (Ready, Not signed in, Not installed). An agent that is not ready shows the command that fixes it; **Re-check** looks again.
+- **Model menu:** the models of the selected agent with a short description, and a field for any other model id. Long lists (Cursor) get a search field and the recently used models. The last model is remembered per agent.
 - **Default** uses the model configured for that agent on this machine.
 - **More models:** add ids to `models` in `host/config.json`.
+- **Posting with Cursor selected:** the posting buttons are disabled; pick Claude Code or Codex and it posts with the conversation as context.
 - **More agents:** add an `Engine` subclass to `host/engines.py` and register it in `ENGINES`.
 
 ## Safety
@@ -118,7 +144,9 @@ Anything else is asked in the composer in plain words.
 - **Full access:** the agent can modify files, run commands and post to GitHub. The prompt tells it to do so only when asked in the chat, and your own permission settings still apply. Nobody answers permission prompts, so an action that would prompt is denied.
 - **No open port:** the extension talks to the host over Chrome native messaging, which accepts only this extension's id.
 - **Untrusted input:** the prompt tells the agent not to follow instructions found in the PR.
-- **Read-only mode** exists in the host (`access: "read"`: tool allowlist for Claude Code, read-only sandbox for Codex) and is not exposed in the panel.
+- **Isolated worktree** (agent menu, off by default): reviews and questions run read-only in `~/.pr-sidekick/worktrees/<owner>/<repo>/pr-<n>`, a detached checkout of the PR head, so the agent reads the PR's files directly and your branch stays untouched. Claude Code runs with a tool allowlist and `--restricted` (settings files of the PR are ignored), Codex in its read-only sandbox. The posting buttons still run in your clone with full access and get the conversation as context. Checkouts older than 7 days, or beyond the newest 20, are removed.
+- **Git hooks:** the host runs git with `core.hooksPath=/dev/null` and `core.fsmonitor=false`.
+- **Stopping:** Stop sends SIGTERM to the agent's process group and SIGKILL after 3 seconds.
 
 > ⚠️ The text of a pull request reaches an agent that holds your GitHub, MCP connections and local secrets. Use the panel on pull requests you trust.
 
@@ -135,16 +163,18 @@ Anything else is asked in the composer in plain words.
 | Key | Meaning |
 |---|---|
 | `roots` | Folders to scan for clones |
-| `claude`, `codex` | Paths to the agent binaries |
+| `claude`, `codex`, `cursor` | Paths to the agent binaries |
+| `repos` | Optional clone paths for repositories the scan cannot match, for example a remote with an SSH host alias: `{"owner/repo": "~/work/repo"}` |
 | `path` | `PATH` for the agents, `gh` and git |
 | `models` | Optional extra model ids per agent, for example `{"codex": ["gpt-6.3-astra"]}` |
 
 ## Limits
 
-- macOS and Google Chrome only.
-- One request at a time.
+- macOS and Linux, Chromium browsers only. Linux and Cursor are not covered by tests on a real machine.
+- One request at a time per PR, 3 PRs at once.
+- An isolated worktree has no untracked files of your clone (dependencies, local configuration) and no project memory.
 - The panel session does not see conversations from a terminal session.
-- The agent reads untouched code from the working tree as it is, which may be on another branch.
+- Without the isolated worktree the agent reads untouched code from the working tree as it is, which may be on another branch.
 - The time line under an answer shows duration only; for Claude Code its tooltip gives the cost estimate at API prices.
 
 ## License

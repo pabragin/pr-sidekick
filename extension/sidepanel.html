@@ -21,6 +21,7 @@
         <h1 id="empty-title"></h1>
         <p id="empty-text"></p>
         <button id="review-button" class="btn btn-primary" type="button" hidden></button>
+        <div id="starters" hidden></div>
       </section>
       <div id="transcript"></div>
       <div id="working" hidden>
@@ -28,13 +29,29 @@
         <span id="working-label"></span>
         <span id="working-timer"></span>
       </div>
+      <div id="stale" class="callout" hidden>
+        <div id="stale-text"></div>
+        <div class="choices">
+          <button id="stale-review" type="button">Review the new commits</button>
+        </div>
+      </div>
       <div id="actions" hidden></div>
+      <p id="actions-note" hidden></p>
     </main>
     <footer>
       <div class="composer">
+        <div id="chips" hidden></div>
         <textarea id="input" rows="1"></textarea>
         <div class="composer-row">
-          <select id="model" aria-label="Model"></select>
+          <div class="menu" id="agent-menu">
+            <button class="picker-button" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Agent"></button>
+            <div class="menu-popover" hidden></div>
+          </div>
+          <div class="menu" id="model-menu">
+            <button class="picker-button" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Model"></button>
+            <div class="menu-popover" hidden></div>
+          </div>
+          <span class="composer-space"></span>
           <button id="send-button" class="btn btn-sm btn-primary" type="button" aria-label="Send">
             <span class="label-send">Send</span>
             <span class="label-stop">Stop</span>
@@ -47,6 +64,7 @@
     <script src="vendor/markdown-it.min.js"></script>
     <script src="vendor/purify.min.js"></script>
     <script src="markdown.js"></script>
+    <script src="picker.js"></script>
     <script src="sidepanel.js"></script>
   </body>
 </html>

@@ -1,3 +1,4 @@
 host/config.json
 host/run-host.sh
 __pycache__/
+host/cursor-models.json

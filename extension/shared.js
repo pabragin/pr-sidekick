@@ -1,7 +1,8 @@
 const HOST_NAME = 'com.pr_sidekick.host'
 const PR_URL_PATTERN = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/
 const DEFAULT_SELECTION = { engine: 'claude', model: 'default' }
-const ACCESS = 'full'
+const READ_ACCESS = 'read'
+const FULL_ACCESS = 'full'
 const MS_PER_SECOND = 1000
 const SECONDS_PER_MINUTE = 60
 const PERCENT = 100

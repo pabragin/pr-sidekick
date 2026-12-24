@@ -1,9 +1,14 @@
 importScripts('shared.js')
 
 const INSTALL_HINT = 'Run install.sh from the pr-sidekick folder and reload the extension.'
+const MAX_PARALLEL_RUNS = 3
+const MAX_HISTORY_TURNS = 6
+const MAX_HISTORY_ANSWER_CHARS = 12000
+const HEAD_CHECK_INTERVAL_MS = 60000
+const REVIEWING_MODES = ['review', 'update']
 
-let port = null
-let run = null
+const runs = new Map()
+const headChecks = new Map()
 let queue = Promise.resolve()
 
 function enqueue(task) {
@@ -13,7 +18,7 @@ function enqueue(task) {
 }
 
 function newChat() {
-  return { id: crypto.randomUUID(), entries: [], running: false, sessionId: null, sessionEngine: null, folder: '' }
+  return { id: crypto.randomUUID(), entries: [], running: false, sessionId: null, sessionEngine: null, sessionPlace: null, folder: '' }
 }
 
 async function readChat(key) {
@@ -34,23 +39,25 @@ function append(key, entry) {
   return updateChat(key, chat => chat.entries.push(entry))
 }
 
-function closePort() {
-  if (!port) return
-  const closing = port
-  port = null
+function isActive(current) {
+  return runs.get(current.pr.key) === current
+}
+
+function release(current) {
+  if (isActive(current)) runs.delete(current.pr.key)
+  if (!current.port) return
+  const closing = current.port
+  current.port = null
   closing.disconnect()
 }
 
-function finish(entry) {
-  if (!run) return
-  const { key } = run.pr
-  run = null
-  closePort()
-  updateChat(key, chat => {
+function finish(current, entry) {
+  if (!isActive(current)) return
+  release(current)
+  updateChat(current.pr.key, chat => {
     chat.running = false
     if (entry) chat.entries.push(entry)
   })
-  chrome.storage.session.remove('activeRun')
 }
 
 function describeResult(message) {
@@ -62,14 +69,33 @@ function describeResult(message) {
   return entry
 }
 
-async function launch(path) {
-  const current = run
+function historyOf(chat) {
+  const turns = []
+  for (const entry of chat.entries) {
+    if (entry.kind === 'user') turns.push({ question: entry.text, answer: '' })
+    else if (entry.kind === 'text' && turns.length) {
+      const turn = turns[turns.length - 1]
+      turn.answer = `${turn.answer}${turn.answer ? '\n\n' : ''}${entry.text}`
+    }
+  }
+  return turns
+    .filter(turn => turn.answer)
+    .slice(-MAX_HISTORY_TURNS)
+    .map(turn => ({ question: turn.question, answer: turn.answer.slice(-MAX_HISTORY_ANSWER_CHARS) }))
+}
+
+async function launch(current, path) {
   current.awaitingFolder = false
   await chrome.storage.local.set({ [folderStorageKey(current.pr.repo)]: path })
   const chat = await updateChat(current.pr.key, stored => (stored.folder = path))
-  if (run !== current || !port) return
-  const resumable = current.mode === 'ask' && chat.sessionId && chat.sessionEngine === current.engine
-  port.postMessage({
+  if (!isActive(current) || !current.port) return
+  const resumable =
+    current.resumable &&
+    current.mode !== 'review' &&
+    chat.sessionId &&
+    chat.sessionEngine === current.engine &&
+    chat.sessionPlace === current.place
+  current.port.postMessage({
     type: 'run',
     id: current.id,
     mode: current.mode,
@@ -79,27 +105,31 @@ async function launch(path) {
     pr: current.pr.number,
     engine: current.engine,
     model: current.model,
-    access: ACCESS,
+    access: current.worktree ? READ_ACCESS : FULL_ACCESS,
+    worktree: current.worktree,
     session_id: resumable ? chat.sessionId : undefined,
+    history: resumable ? undefined : historyOf(chat),
+    selection: current.selection || undefined,
+    since: current.since || undefined,
   })
 }
 
-async function handleFolders(message) {
-  const current = run
+async function handleFolders(current, message) {
+  const { key } = current.pr
   const paths = message.candidates.map(candidate => candidate.path)
   if (paths.length === 0) {
-    run.awaitingFolder = true
-    append(run.pr.key, { kind: 'clone', repo: message.repo, roots: message.roots })
+    current.awaitingFolder = true
+    append(key, { kind: 'clone', repo: message.repo, roots: message.roots })
     return
   }
   const folderKey = folderStorageKey(message.repo)
   const stored = await chrome.storage.local.get(folderKey)
-  if (run !== current) return
-  if (paths.includes(stored[folderKey])) launch(stored[folderKey])
-  else if (paths.length === 1) launch(paths[0])
+  if (!isActive(current)) return
+  if (paths.includes(stored[folderKey])) launch(current, stored[folderKey])
+  else if (paths.length === 1) launch(current, paths[0])
   else {
-    run.awaitingFolder = true
-    append(run.pr.key, { kind: 'choices', repo: message.repo, candidates: message.candidates })
+    current.awaitingFolder = true
+    append(key, { kind: 'choices', repo: message.repo, candidates: message.candidates })
   }
 }
 
@@ -109,70 +139,112 @@ function describeLimitWarning(message) {
   return `${used} ${limitWindowLabel(message.window)} limit is used.${reset}`
 }
 
-function handleHostMessage(message) {
-  if (!run || message.id !== run.id) return
-  const { key } = run.pr
-  const { engine, mode, text } = run
-  if (message.type === 'repos') handleFolders(message)
+function appendText(current, message) {
+  return updateChat(current.pr.key, chat => {
+    const last = chat.entries[chat.entries.length - 1]
+    if (message.append && last && last.kind === 'text') last.text += message.text
+    else chat.entries.push({ kind: 'text', text: message.text, engine: current.engine })
+  })
+}
+
+function recordChange(current, message) {
+  return updateChat(current.pr.key, chat => {
+    chat.head = message.head
+    chat.files = message.files
+    if (message.head) chat.latestHead = message.head
+    if (message.head && REVIEWING_MODES.includes(current.mode)) chat.reviewHead = message.head
+  })
+}
+
+function handleHostMessage(current, message) {
+  if (!isActive(current) || message.id !== current.id) return
+  const { key } = current.pr
+  const { engine, mode, text, label } = current
+  if (message.type === 'repos') handleFolders(current, message)
   else if (message.type === 'step') append(key, { kind: 'step', text: message.text, detail: message.detail })
   else if (message.type === 'stage') append(key, { kind: 'stage', text: message.text })
-  else if (message.type === 'text') append(key, { kind: 'text', text: message.text, engine })
+  else if (message.type === 'text') appendText(current, message)
+  else if (message.type === 'change') recordChange(current, message)
   else if (message.type === 'session') {
     updateChat(key, chat => {
       chat.sessionId = message.session_id
       chat.sessionEngine = engine
+      chat.sessionPlace = current.place
     })
   } else if (message.type === 'limit-warning') append(key, { kind: 'notice', text: describeLimitWarning(message) })
   else if (message.type === 'limited') {
-    finish({
+    finish(current, {
       kind: 'limit',
       engine,
       text: message.message,
       resetsAt: message.resets_at,
       window: message.window,
-      request: { mode, text },
+      request: { mode, text, label, action: current.action, since: current.since },
     })
-  } else if (message.type === 'done') finish(describeResult(message))
-  else if (message.type === 'error') finish({ kind: 'error', text: message.message })
+  } else if (message.type === 'done') finish(current, describeResult(message))
+  else if (message.type === 'error') finish(current, { kind: 'error', text: message.message })
 }
 
-function handleHostDisconnect() {
+function handleHostDisconnect(current) {
   const reason = chrome.runtime.lastError ? chrome.runtime.lastError.message : 'The local host stopped'
-  port = null
-  finish({ kind: 'error', text: `${reason}\n${INSTALL_HINT}` })
+  current.port = null
+  finish(current, { kind: 'error', text: `${reason}\n${INSTALL_HINT}` })
 }
 
-async function startRun(pullRequest, mode, text, label) {
-  if (run) {
-    if (run.pr.key !== pullRequest.key) {
-      append(pullRequest.key, { kind: 'notice', text: `Still working on ${run.pr.label}. Stop it or wait for it to finish.` })
-    }
+function describeRequest(pullRequest, request) {
+  if (request.mode === 'review') return `Review ${pullRequest.label}`
+  if (request.mode === 'update') return 'Review the new commits'
+  if (request.mode === 'ci') return 'Check CI'
+  const text = request.label || request.text
+  return request.selectionLabel ? `${text}\n↳ ${request.selectionLabel}` : text
+}
+
+async function startRun(pullRequest, request) {
+  const { key } = pullRequest
+  if (runs.has(key)) return
+  if (runs.size >= MAX_PARALLEL_RUNS) {
+    append(key, { kind: 'notice', text: `${MAX_PARALLEL_RUNS} pull requests are already in progress. Stop one or wait for it to finish.` })
     return
   }
-  const current = { id: Date.now(), pr: pullRequest, mode, text, awaitingFolder: false }
-  run = current
-  const { selection = DEFAULT_SELECTION } = await chrome.storage.local.get('selection')
+  const current = {
+    id: crypto.randomUUID(),
+    pr: pullRequest,
+    mode: request.mode,
+    text: request.text || '',
+    label: request.label,
+    action: Boolean(request.action),
+    selection: request.selection,
+    since: request.since,
+    awaitingFolder: false,
+    port: null,
+  }
+  runs.set(key, current)
+  const { selection = DEFAULT_SELECTION, options = {}, engines = [] } = await chrome.storage.local.get(['selection', 'options', 'engines'])
+  const engine = engines.find(candidate => candidate.id === selection.engine)
   current.engine = selection.engine
   current.model = selection.model
-  await chrome.storage.session.set({ activeRun: { key: pullRequest.key, label: pullRequest.label } })
-  await updateChat(pullRequest.key, chat => {
-    if (mode === 'review') Object.assign(chat, newChat(), { folder: chat.folder })
-    chat.entries.push({ kind: 'user', text: mode === 'review' ? `Review ${pullRequest.label}` : label || text })
-    if (mode === 'review') chat.hasReview = true
+  current.resumable = !engine || engine.resumable !== false
+  current.worktree = Boolean(options.worktree) && !current.action
+  current.place = current.worktree ? 'worktree' : 'clone'
+  await updateChat(key, chat => {
+    if (current.mode === 'review') Object.assign(chat, newChat(), { folder: chat.folder })
+    chat.entries.push({ kind: 'user', text: describeRequest(pullRequest, request) })
+    if (REVIEWING_MODES.includes(current.mode)) chat.hasReview = true
     chat.running = true
     chat.startedAt = Date.now()
   })
-  if (run !== current) return
-  port = chrome.runtime.connectNative(HOST_NAME)
-  port.onMessage.addListener(handleHostMessage)
-  port.onDisconnect.addListener(handleHostDisconnect)
-  port.postMessage({ type: 'resolve', id: current.id, repo: pullRequest.repo })
+  if (!isActive(current)) return
+  current.port = chrome.runtime.connectNative(HOST_NAME)
+  current.port.onMessage.addListener(message => handleHostMessage(current, message))
+  current.port.onDisconnect.addListener(() => handleHostDisconnect(current))
+  current.port.postMessage({ type: 'resolve', id: current.id, repo: pullRequest.repo })
 }
 
-function cancelRun() {
-  if (!run) return
-  if (run.awaitingFolder) finish({ kind: 'summary', text: 'Stopped' })
-  else if (port) port.postMessage({ type: 'cancel' })
+function cancelRun(key) {
+  const current = runs.get(key)
+  if (!current) return
+  if (current.awaitingFolder) finish(current, { kind: 'summary', text: 'Stopped' })
+  else if (current.port) current.port.postMessage({ type: 'cancel' })
 }
 
 function trackTab(tabId, url) {
@@ -186,36 +258,50 @@ function trackTab(tabId, url) {
     else delete tabs[tabId]
     await chrome.storage.session.set({ tabs })
     if (!previous || Object.values(tabs).includes(previous)) return
-    if (run && run.pr.key === previous) {
-      run = null
-      closePort()
-      await chrome.storage.session.remove('activeRun')
-    }
+    const abandoned = runs.get(previous)
+    if (abandoned) release(abandoned)
     await chrome.storage.session.remove(chatStorageKey(previous))
   })
 }
 
-function refreshEngines() {
+function askHost(request, answerType, onAnswer) {
   const lookup = chrome.runtime.connectNative(HOST_NAME)
   lookup.onMessage.addListener(message => {
-    if (message.type !== 'engines') return
-    chrome.storage.local.set({ engines: message.engines })
+    if (message.type !== answerType) return
+    onAnswer(message)
     lookup.disconnect()
   })
   lookup.onDisconnect.addListener(() => void chrome.runtime.lastError)
-  lookup.postMessage({ type: 'engines' })
+  lookup.postMessage(request)
+}
+
+function refreshEngines() {
+  askHost({ type: 'engines' }, 'engines', message => chrome.storage.local.set({ engines: message.engines, enginesCheckedAt: Date.now() }))
+}
+
+async function checkHead(url) {
+  const pullRequest = parsePullRequest(url)
+  if (!pullRequest || runs.has(pullRequest.key)) return
+  if (Date.now() - (headChecks.get(pullRequest.key) || 0) < HEAD_CHECK_INTERVAL_MS) return
+  const chat = await readChat(pullRequest.key)
+  if (!chat.reviewHead) return
+  headChecks.set(pullRequest.key, Date.now())
+  askHost({ type: 'head', repo: pullRequest.repo, pr: pullRequest.number }, 'head', message => {
+    if (!message.sha) return
+    updateChat(pullRequest.key, stored => {
+      if (stored.reviewHead) stored.latestHead = message.sha
+    })
+  })
 }
 
 async function recoverInterruptedChats() {
-  if (run) return
   const stored = await chrome.storage.session.get(null)
   for (const [key, chat] of Object.entries(stored)) {
-    if (!key.startsWith('chat:') || !chat.running || run) continue
+    if (!key.startsWith('chat:') || !chat.running || runs.has(key.slice('chat:'.length))) continue
     chat.running = false
     chat.entries.push({ kind: 'error', text: 'The review was interrupted.' })
     await chrome.storage.session.set({ [key]: chat })
   }
-  if (!run) await chrome.storage.session.remove('activeRun')
 }
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
@@ -227,20 +313,23 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     const pullRequest = parsePullRequest(message.url)
     if (!pullRequest) return
     trackTab(sender.tab.id, message.url)
-    startRun(pullRequest, 'review', '')
+    startRun(pullRequest, { mode: 'review' })
   } else if (message.type === 'start') {
     const pullRequest = parsePullRequest(message.url)
     if (!pullRequest) return
     trackTab(message.tabId, message.url)
-    startRun(pullRequest, message.mode, message.text || '', message.label)
-  } else if (message.type === 'cancel') cancelRun()
+    startRun(pullRequest, message.request)
+  } else if (message.type === 'cancel') cancelRun(message.key)
   else if (message.type === 'choose-folder') {
-    if (run && run.awaitingFolder) launch(message.path)
+    const current = runs.get(message.key)
+    if (current && current.awaitingFolder) launch(current, message.path)
   } else if (message.type === 'clone-repo') {
-    if (!run || !run.awaitingFolder || !port) return
-    run.awaitingFolder = false
-    port.postMessage({ type: 'clone', id: run.id, repo: run.pr.repo, root: message.root })
-  } else if (message.type === 'panel-opened') refreshEngines()
+    const current = runs.get(message.key)
+    if (!current || !current.awaitingFolder || !current.port) return
+    current.awaitingFolder = false
+    current.port.postMessage({ type: 'clone', id: current.id, repo: current.pr.repo, root: message.root })
+  } else if (message.type === 'panel-opened' || message.type === 'check-engines') refreshEngines()
+  else if (message.type === 'check-head') checkHead(message.url)
 })
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {

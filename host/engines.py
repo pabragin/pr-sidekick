@@ -1,11 +1,30 @@
 import json
+import os
+import re
 import shlex
 import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+
+from acp import RESULT, AcpClient, AcpError
+from prompts import FULL_ACCESS, READ_ONLY
 
 DEFAULT_MODEL = "default"
-READ_ONLY = "read"
-FULL_ACCESS = "full"
 SHELL_WRAPPER_ARGUMENTS = 3
+STATUS_TIMEOUT_SECONDS = 20
+PROBE_TIMEOUT_SECONDS = 20
+STDERR_TAIL_CHARS = 2_000
+MAX_STEP_CHARS = 120
+READY = "ready"
+NOT_INSTALLED = "not_installed"
+NOT_SIGNED_IN = "not_signed_in"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_CACHE_SECONDS = 24 * 60 * 60
+NOT_SIGNED_IN_PATTERN = re.compile(r"not logged in|not authenticated|not signed in", re.IGNORECASE)
+MODE_FLAG_PATTERN = re.compile(r"--mode(?![A-Za-z0-9-])")
 
 
 def relative_path(path, cwd):
@@ -13,42 +32,148 @@ def relative_path(path, cwd):
     return path[len(prefix) :] if path.startswith(prefix) else path
 
 
+def clip(text):
+    text = " ".join(str(text).split())
+    return text if len(text) <= MAX_STEP_CHARS else text[: MAX_STEP_CHARS - 1] + "…"
+
+
+def output_of(command, environment, timeout=STATUS_TIMEOUT_SECONDS):
+    try:
+        finished = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return finished.stdout + finished.stderr
+
+
+def spawn(command, cwd, environment):
+    return subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=environment,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+
+
+def kill_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def collect_stderr(process):
+    chunks = []
+    reader = threading.Thread(target=lambda: chunks.append(process.stderr.read()), daemon=True)
+    reader.start()
+
+    def tail():
+        reader.join(timeout=1)
+        return "".join(chunks).strip()[-STDERR_TAIL_CHARS:]
+
+    return tail
+
+
 class Engine:
     id = ""
     label = ""
+    binaries = ()
     models = []
     tool_note = ""
+    readonly = False
+    resumable = True
+    install_step = {}
+    sign_in_step = {}
+    status_arguments = []
 
     def executable(self, config):
-        return config.get(self.id) or self.id
+        configured = config.get(self.id)
+        for candidate in [configured] if configured else self.binaries:
+            found = shutil.which(candidate, path=config["path"])
+            if found:
+                return found
+        return None
 
     def available(self, config):
-        return shutil.which(self.executable(config), path=config["path"]) is not None
+        return self.executable(config) is not None
 
-    def describe(self, config):
-        extra = [{"id": model, "label": model} for model in (config.get("models") or {}).get(self.id, [])]
+    def signed_in(self, executable, environment):
+        return not NOT_SIGNED_IN_PATTERN.search(output_of([executable, *self.status_arguments], environment))
+
+    def model_list(self, config, environment, ready):
+        return self.models
+
+    def describe(self, config, environment):
+        executable = self.executable(config)
+        if not executable:
+            state, fix = NOT_INSTALLED, [self.install_step, self.sign_in_step]
+        elif not self.signed_in(executable, environment):
+            state, fix = NOT_SIGNED_IN, [self.sign_in_step]
+        else:
+            state, fix = READY, []
+        extra = [(model, model, "") for model in (config.get("models") or {}).get(self.id, [])]
         return {
             "id": self.id,
             "label": self.label,
-            "available": self.available(config),
-            "models": [{"id": model_id, "label": label} for model_id, label in self.models] + extra,
+            "state": state,
+            "available": state == READY,
+            "readonly": self.readonly,
+            "resumable": self.resumable,
+            "fix": fix,
+            "models": [
+                {"id": model_id, "label": label, "description": description}
+                for model_id, label, description in [*self.model_list(config, environment, state == READY), *extra]
+            ],
         }
+
+    def parser(self, cwd):
+        raise NotImplementedError
+
+    def command(self, config, model, session_id, access, isolated):
+        raise NotImplementedError
+
+    def stream(self, config, environment, model, session_id, access, isolated, path, prompt, register):
+        process = spawn(self.command(config, model, session_id, access, isolated), path, environment)
+        register(process)
+        stderr_tail = collect_stderr(process)
+        process.stdin.write(prompt)
+        process.stdin.close()
+        parse = self.parser(path)
+        finished = False
+        for line in process.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            for message in parse(event):
+                finished = finished or message["type"] in ("done", "error")
+                yield message
+        return_code = process.wait()
+        if not finished:
+            yield {"type": "error", "message": stderr_tail() or f"{self.label} exited with code {return_code}"}
 
 
 class ClaudeEngine(Engine):
     id = "claude"
     label = "Claude"
+    binaries = ("claude",)
     models = [
-        (DEFAULT_MODEL, "Default"),
-        ("fable", "Fable"),
-        ("opus", "Opus"),
-        ("sonnet", "Sonnet"),
-        ("haiku", "Haiku"),
+        (DEFAULT_MODEL, "Default", "The model configured in Claude Code"),
+        ("fable", "Fable", "Most capable, slowest"),
+        ("opus", "Opus", "Strong reasoning"),
+        ("sonnet", "Sonnet", "Balanced"),
+        ("haiku", "Haiku", "Fastest, for light questions"),
     ]
     tool_note = (
         "- Bash runs only single `gh pr view`, `gh pr diff`, `git show`, `git diff`, `git log` and `git blame` commands. "
         "Pipes, redirects, `;`, `&&` and `git -C` are denied, so use Read, Grep and Glob for everything else."
     )
+    install_step = {"text": "Install Claude Code", "command": "curl -fsSL https://claude.ai/install.sh | bash"}
+    sign_in_step = {"text": "Run Claude Code once and complete the sign-in, then quit it", "command": "claude"}
+    status_arguments = ["auth", "status"]
     available_tools = "Read,Grep,Glob,Bash"
     allowed_tools = [
         "Read",
@@ -73,8 +198,14 @@ class ClaudeEngine(Engine):
     ]
     session_settings = json.dumps({"disableAllHooks": True})
 
-    def command(self, config, model, session_id, access):
-        command = [self.executable(config), "-p", "--output-format", "stream-json", "--verbose"]
+    def signed_in(self, executable, environment):
+        try:
+            return json.loads(output_of([executable, *self.status_arguments], environment)).get("loggedIn") is not False
+        except (ValueError, AttributeError):
+            return True
+
+    def command(self, config, model, session_id, access, isolated):
+        command = [self.executable(config), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         if access == READ_ONLY:
             command += [
                 "--strict-mcp-config",
@@ -89,6 +220,8 @@ class ClaudeEngine(Engine):
                 "--disallowedTools",
                 *self.disallowed_tools,
             ]
+        if isolated:
+            command.append("--restricted")
         if session_id:
             command += ["--resume", session_id]
         if model:
@@ -113,48 +246,67 @@ class ClaudeEngine(Engine):
         )
         return {"type": "step", "text": f"{name} {relative_path(detail, cwd)}".strip()}
 
-    def parse(self, event, cwd):
-        kind = event.get("type")
-        if kind == "system" and event.get("subtype") == "init":
-            return [{"type": "session", "session_id": event.get("session_id")}]
-        if kind == "assistant":
-            messages = []
-            for block in (event.get("message") or {}).get("content") or []:
-                if block.get("type") == "text" and block.get("text") and not event.get("parent_tool_use_id"):
-                    messages.append({"type": "text", "text": block["text"]})
-                elif block.get("type") == "tool_use":
-                    messages.append(self.describe_tool(block, cwd))
-            return messages
-        if kind == "rate_limit_event":
-            info = event.get("rate_limit_info") or {}
-            window = info.get("rateLimitType")
-            return [
-                {
-                    "type": "limit",
-                    "status": info.get("status"),
-                    "resets_at": info.get("resetsAt"),
-                    "window": window,
-                    "utilization": ((info.get("unifiedWindows") or {}).get(window) or {}).get("utilization"),
-                }
-            ]
-        if kind == "result":
-            if event.get("is_error"):
-                return [{"type": "error", "message": str(event.get("result") or "Claude reported an error")}]
-            return [{"type": "done", "cost_usd": event.get("total_cost_usd")}]
-        return []
+    def describe_limit(self, event):
+        info = event.get("rate_limit_info") or {}
+        window = info.get("rateLimitType")
+        return {
+            "type": "limit",
+            "status": info.get("status"),
+            "resets_at": info.get("resetsAt"),
+            "window": window,
+            "utilization": ((info.get("unifiedWindows") or {}).get(window) or {}).get("utilization"),
+        }
+
+    def parser(self, cwd):
+        streamed = {"text": False}
+
+        def parse(event):
+            kind = event.get("type")
+            nested = bool(event.get("parent_tool_use_id"))
+            if kind == "system" and event.get("subtype") == "init":
+                return [{"type": "session", "session_id": event.get("session_id")}]
+            if kind == "stream_event":
+                delta = (event.get("event") or {}).get("delta") or {}
+                if nested or delta.get("type") != "text_delta" or not delta.get("text"):
+                    return []
+                streamed["text"] = True
+                return [{"type": "text", "text": delta["text"], "partial": True}]
+            if kind == "assistant":
+                messages = []
+                for block in (event.get("message") or {}).get("content") or []:
+                    if block.get("type") == "text" and block.get("text") and not nested and not streamed["text"]:
+                        messages.append({"type": "text", "text": block["text"]})
+                    elif block.get("type") == "tool_use":
+                        messages.append(self.describe_tool(block, cwd))
+                if not nested:
+                    streamed["text"] = False
+                return messages
+            if kind == "rate_limit_event":
+                return [self.describe_limit(event)]
+            if kind == "result":
+                if event.get("is_error"):
+                    return [{"type": "error", "message": str(event.get("result") or "Claude reported an error")}]
+                return [{"type": "done", "cost_usd": event.get("total_cost_usd")}]
+            return []
+
+        return parse
 
 
 class CodexEngine(Engine):
     id = "codex"
     label = "Codex"
-    models = [(DEFAULT_MODEL, "Default")]
+    binaries = ("codex",)
+    models = [(DEFAULT_MODEL, "Default", "The model configured in Codex")]
     tool_note = "- The sandbox is read-only and has no network access, so use local git commands and file reads only."
+    install_step = {"text": "Install Codex", "command": "npm install -g @openai/codex"}
+    sign_in_step = {"text": "Sign in to Codex", "command": "codex login"}
+    status_arguments = ["login", "status"]
     overrides = {
         READ_ONLY: ["-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"'],
         FULL_ACCESS: ["-c", 'approvals_reviewer="auto_review"', "-c", 'sandbox_mode="workspace-write"'],
     }
 
-    def command(self, config, model, session_id, access):
+    def command(self, config, model, session_id, access, isolated):
         command = [self.executable(config), "exec"]
         if session_id:
             command += ["resume", session_id]
@@ -172,22 +324,162 @@ class CodexEngine(Engine):
             return arguments[2]
         return command
 
-    def parse(self, event, cwd):
-        kind = event.get("type")
-        item = event.get("item") or {}
-        if kind == "thread.started":
-            return [{"type": "session", "session_id": event.get("thread_id")}]
-        if kind == "item.started" and item.get("type") == "command_execution":
-            return [{"type": "step", "text": self.describe_command(str(item.get("command") or ""))}]
-        if kind == "item.completed" and item.get("type") == "agent_message" and item.get("text"):
-            return [{"type": "text", "text": item["text"]}]
-        if kind == "turn.completed":
-            return [{"type": "done"}]
-        if kind == "turn.failed":
-            return [{"type": "error", "message": str((event.get("error") or {}).get("message") or "Codex failed")}]
-        if kind == "error":
-            return [{"type": "error", "message": str(event.get("message") or "Codex reported an error")}]
-        return []
+    def parser(self, cwd):
+        def parse(event):
+            kind = event.get("type")
+            item = event.get("item") or {}
+            if kind == "thread.started":
+                return [{"type": "session", "session_id": event.get("thread_id")}]
+            if kind == "item.started" and item.get("type") == "command_execution":
+                return [{"type": "step", "text": self.describe_command(str(item.get("command") or ""))}]
+            if kind == "item.completed" and item.get("type") == "agent_message" and item.get("text"):
+                return [{"type": "text", "text": item["text"]}]
+            if kind == "turn.completed":
+                return [{"type": "done"}]
+            if kind == "turn.failed":
+                return [{"type": "error", "message": str((event.get("error") or {}).get("message") or "Codex failed")}]
+            if kind == "error":
+                return [{"type": "error", "message": str(event.get("message") or "Codex reported an error")}]
+            return []
+
+        return parse
 
 
-ENGINES = {engine.id: engine for engine in (ClaudeEngine(), CodexEngine())}
+class CursorEngine(Engine):
+    id = "cursor"
+    label = "Cursor"
+    binaries = ("cursor-agent", "agent")
+    models = [(DEFAULT_MODEL, "Default", "The model configured in Cursor")]
+    tool_note = "- The session is read-only: file edits and commands that need approval are declined."
+    readonly = True
+    resumable = False
+    install_step = {"text": "Install the Cursor CLI", "command": "curl https://cursor.com/install -fsS | bash"}
+    sign_in_step = {"text": "Sign in to the Cursor CLI", "command": "cursor-agent login"}
+    status_arguments = ["status"]
+    model_cache_path = os.path.join(BASE_DIR, "cursor-models.json")
+
+    def executable(self, config):
+        found = super().executable(config)
+        if found and os.path.basename(found) == "agent" and "cursor" not in output_of([found, "--help"], None).lower():
+            return None
+        return found
+
+    def server_arguments(self, executable, environment):
+        usage = output_of([executable, "--help"], environment) + output_of([executable, "acp", "--help"], environment)
+        arguments = []
+        if "--sandbox" in usage:
+            arguments += ["--sandbox", "enabled"]
+        if MODE_FLAG_PATTERN.search(usage):
+            arguments += ["--mode", "ask"]
+        return [executable, *arguments, "acp"]
+
+    def offered_models(self, session):
+        offered = {}
+        for model in (session.get("models") or {}).get("availableModels") or []:
+            value = str(model.get("modelId") or "")
+            name = value.split("[")[0]
+            if name and name != DEFAULT_MODEL:
+                offered.setdefault(name, value)
+        return offered
+
+    def cached_models(self):
+        try:
+            with open(self.model_cache_path) as cache_file:
+                cache = json.load(cache_file)
+            return cache["at"], [str(name) for name in cache["names"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0, []
+
+    def remember_models(self, names):
+        try:
+            with open(self.model_cache_path, "w") as cache_file:
+                json.dump({"at": time.time(), "names": names}, cache_file)
+        except OSError:
+            pass
+
+    def probe_models(self, executable, environment):
+        with tempfile.TemporaryDirectory() as directory:
+            process = spawn(self.server_arguments(executable, environment), directory, environment)
+            timer = threading.Timer(PROBE_TIMEOUT_SECONDS, kill_group, args=(process,))
+            timer.start()
+            try:
+                return list(self.offered_models(AcpClient(process).open_session(directory)))
+            except (AcpError, OSError):
+                return []
+            finally:
+                timer.cancel()
+                kill_group(process)
+
+    def model_list(self, config, environment, ready):
+        cached_at, names = self.cached_models()
+        if ready and time.time() - cached_at > MODEL_CACHE_SECONDS:
+            probed = self.probe_models(self.executable(config), environment)
+            if probed:
+                names = probed
+                self.remember_models(names)
+        return [*self.models, *[(name, name, "") for name in names]]
+
+    def describe_tool(self, tool, cwd):
+        tool_input = tool.get("input") or {}
+        kind = tool.get("kind")
+        title = clip(tool.get("title") or "")
+        if kind == "read" and tool_input.get("path"):
+            return f"Read {relative_path(str(tool_input['path']), cwd)}"
+        if kind == "search" and tool_input.get("globPattern"):
+            return f"Find files {clip(tool_input['globPattern'])}"
+        if kind == "search" and (tool_input.get("query") or tool_input.get("pattern")):
+            return f"Search for {clip(tool_input.get('query') or tool_input.get('pattern'))}"
+        if kind == "execute":
+            return clip(tool_input.get("command") or title or "Run a command")
+        return title or f"Use a tool ({kind or 'unknown'})"
+
+    def stream(self, config, environment, model, session_id, access, isolated, path, prompt, register):
+        executable = self.executable(config)
+        process = spawn(self.server_arguments(executable, environment), path, environment)
+        register(process)
+        stderr_tail = collect_stderr(process)
+        client = AcpClient(process)
+        tools = {}
+        try:
+            session = client.open_session(path)
+            acp_session = str(session.get("sessionId") or "")
+            try:
+                client.request("session/set_mode", {"sessionId": acp_session, "modeId": "ask"})
+            except AcpError:
+                pass
+            offered = self.offered_models(session)
+            if offered:
+                self.remember_models(list(offered))
+            if model:
+                if model not in offered:
+                    yield {"type": "error", "message": f"Cursor has no model {model}. Pick another one in the model menu."}
+                    return
+                client.request("session/set_model", {"sessionId": acp_session, "modelId": offered[model]})
+            request = {"sessionId": acp_session, "prompt": [{"type": "text", "text": prompt}]}
+            for kind, payload in client.exchange("session/prompt", request):
+                if kind == RESULT:
+                    if payload.get("stopReason") == "refusal":
+                        yield {"type": "error", "message": "Cursor declined to answer"}
+                    else:
+                        yield {"type": "done"}
+                    continue
+                update = payload.get("sessionUpdate")
+                content = payload.get("content") or {}
+                if update == "agent_message_chunk" and content.get("type") == "text" and content.get("text"):
+                    yield {"type": "text", "text": content["text"], "partial": True}
+                elif update in ("tool_call", "tool_call_update"):
+                    tool = tools.setdefault(str(payload.get("toolCallId")), {})
+                    tool.update({key: payload[key] for key in ("kind", "title") if isinstance(payload.get(key), str)})
+                    if payload.get("rawInput"):
+                        tool["input"] = payload["rawInput"]
+                    started = tool.get("input") or payload.get("status") not in (None, "pending")
+                    if started and not tool.get("shown"):
+                        tool["shown"] = True
+                        yield {"type": "step", "text": self.describe_tool(tool, path)}
+        except (AcpError, OSError) as error:
+            yield {"type": "error", "message": stderr_tail() or str(error)}
+        finally:
+            kill_group(process)
+
+
+ENGINES = {engine.id: engine for engine in (ClaudeEngine(), CodexEngine(), CursorEngine())}

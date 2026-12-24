@@ -4,13 +4,25 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 HOST_NAME="com.pr_sidekick.host"
 MANIFEST="$ROOT/extension/manifest.json"
-HOSTS_DIR="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
+
+if [ "$(uname)" = "Darwin" ]; then
+  SUPPORT_DIR="$HOME/Library/Application Support"
+  BROWSER_DIRS=("Google/Chrome" "Google/Chrome Beta" "Microsoft Edge" "Chromium" "BraveSoftware/Brave-Browser")
+else
+  SUPPORT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+  BROWSER_DIRS=("google-chrome" "google-chrome-beta" "microsoft-edge" "chromium" "BraveSoftware/Brave-Browser")
+fi
 
 PYTHON="$(python3 -c 'import sys; print(sys.executable)')"
-CLAUDE="$(command -v claude)"
+CLAUDE="$(command -v claude || true)"
 CODEX="$(command -v codex || true)"
+CURSOR="$(command -v cursor-agent || true)"
 command -v gh >/dev/null
 command -v git >/dev/null
+if [ -z "$CLAUDE$CODEX$CURSOR" ]; then
+  echo "No coding agent found. Install Claude Code, Codex or the Cursor CLI and run this again." >&2
+  exit 1
+fi
 
 if [ "$#" -gt 0 ]; then
   ROOTS=("$@")
@@ -45,19 +57,22 @@ print("".join(chr(ord("a") + int(character, 16)) for character in digest))
 PY
 )"
 
-"$PYTHON" - "$ROOT/host/config.json" "$CLAUDE" "$CODEX" "$PATH" "${ROOTS[@]}" <<'PY'
+"$PYTHON" - "$ROOT/host/config.json" "$CLAUDE" "$CODEX" "$CURSOR" "$PATH" "${ROOTS[@]}" <<'PY'
 import json
 import sys
 
-config_path, claude, codex, path, *roots = sys.argv[1:]
+config_path, claude, codex, cursor, path, *roots = sys.argv[1:]
 try:
     with open(config_path) as config_file:
         config = json.load(config_file)
 except (OSError, ValueError):
     config = {}
-config.update({"claude": claude, "path": path, "roots": roots})
-if codex:
-    config["codex"] = codex
+config.update({"path": path, "roots": roots})
+for name, executable in (("claude", claude), ("codex", codex), ("cursor", cursor)):
+    if executable:
+        config[name] = executable
+    else:
+        config.pop(name, None)
 with open(config_path, "w") as config_file:
     json.dump(config, config_file, indent=2)
     config_file.write("\n")
@@ -69,8 +84,13 @@ exec "$PYTHON" "$ROOT/host/host.py"
 EOF
 chmod +x "$ROOT/host/run-host.sh"
 
-mkdir -p "$HOSTS_DIR"
-"$PYTHON" - "$HOSTS_DIR/$HOST_NAME.json" "$HOST_NAME" "$ROOT/host/run-host.sh" "$EXTENSION_ID" <<'PY'
+INSTALLED=()
+for browser in "${BROWSER_DIRS[@]}"; do
+  [ -d "$SUPPORT_DIR/$browser" ] || [ "$browser" = "${BROWSER_DIRS[0]}" ] || continue
+  HOSTS_DIR="$SUPPORT_DIR/$browser/NativeMessagingHosts"
+  mkdir -p "$HOSTS_DIR"
+  INSTALLED+=("$HOSTS_DIR/$HOST_NAME.json")
+  "$PYTHON" - "$HOSTS_DIR/$HOST_NAME.json" "$HOST_NAME" "$ROOT/host/run-host.sh" "$EXTENSION_ID" <<'PY'
 import json
 import sys
 
@@ -89,10 +109,12 @@ with open(manifest_path, "w") as manifest_file:
     )
     manifest_file.write("\n")
 PY
+done
 
 echo "Extension id: $EXTENSION_ID"
-echo "Native host:  $HOSTS_DIR/$HOST_NAME.json"
+printf 'Native host:  %s\n' "${INSTALLED[@]}"
+echo "Agents:       ${CLAUDE:+claude }${CODEX:+codex }${CURSOR:+cursor}"
 echo "Scan roots:   ${ROOTS[*]}"
 echo
-echo "Next: open chrome://extensions, enable Developer mode, click Load unpacked and select:"
+echo "Next: open chrome://extensions (edge://extensions, brave://extensions), enable Developer mode, click Load unpacked and select:"
 echo "  $ROOT/extension"
