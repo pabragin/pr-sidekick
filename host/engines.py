@@ -16,6 +16,7 @@ DEFAULT_MODEL = "default"
 SHELL_WRAPPER_ARGUMENTS = 3
 STATUS_TIMEOUT_SECONDS = 20
 PROBE_TIMEOUT_SECONDS = 20
+DISPOSE_TIMEOUT_SECONDS = 3
 STDERR_TAIL_CHARS = 2_000
 MAX_STEP_CHARS = 120
 MODEL_FIELDS = 3
@@ -64,6 +65,19 @@ def kill_group(process):
         os.killpg(process.pid, signal.SIGKILL)
     except OSError:
         pass
+
+
+def dispose(process):
+    kill_group(process)
+    try:
+        process.wait(timeout=DISPOSE_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+    for pipe in (process.stdin, process.stdout, process.stderr):
+        try:
+            pipe.close()
+        except OSError:
+            pass
 
 
 def collect_stderr(process):
@@ -262,7 +276,7 @@ class ClaudeEngine(Engine):
                 return []
             finally:
                 timer.cancel()
-                kill_group(process)
+                dispose(process)
 
     def command(self, config, model, session_id, access, isolated, editing):
         command = [self.executable(config), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
@@ -471,7 +485,7 @@ class CursorEngine(Engine):
                 return []
             finally:
                 timer.cancel()
-                kill_group(process)
+                dispose(process)
 
     def describe_tool(self, tool, cwd):
         tool_input = tool.get("input") or {}
@@ -534,6 +548,8 @@ class CursorEngine(Engine):
             yield {"type": "error", "message": stderr_tail() or str(error)}
         finally:
             kill_group(process)
+            stderr_tail()
+            dispose(process)
 
 
 ENGINES = {engine.id: engine for engine in (ClaudeEngine(), CodexEngine(), CursorEngine())}

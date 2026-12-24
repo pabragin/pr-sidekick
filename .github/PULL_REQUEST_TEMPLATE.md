@@ -6,8 +6,8 @@
 
 <!-- What you ran, on which page (pull request, issue, code) and with which agent. Say also what you could not check. -->
 
-- [ ] `python3 -m py_compile host/*.py`
-- [ ] `node --check` on the changed files in `extension/`
+- [ ] `./tests/run.sh` passes
+- [ ] Added or updated a test
 - [ ] Tried it in the browser
 
 ## Screenshots

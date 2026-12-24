@@ -1,0 +1,138 @@
+import os
+import sys
+import unittest
+from unittest import mock
+
+import support
+import host
+from prompts import FULL_ACCESS, READ_ONLY
+
+
+def request(**changes):
+    message = {
+        "repo": "octo/repo",
+        "path": "/clones/repo",
+        "mode": "ask",
+        "text": "why?",
+        "engine": "claude",
+        "model": "default",
+        "access": FULL_ACCESS,
+        "pr": 5,
+    }
+    message.update(changes)
+    return message
+
+
+class RepositoryNameTest(unittest.TestCase):
+    def test_names_that_could_be_flags_or_paths_are_refused(self):
+        for name in ("octo/repo", ".github/x", "a_b/c.d"):
+            self.assertTrue(host.is_valid_repo(name), name)
+        for name in ("-x/y", "o/-r", "../..", "o/..", "o", "o/r/s", "o r/x"):
+            self.assertFalse(host.is_valid_repo(name), name)
+
+
+class ParseRequestTest(unittest.TestCase):
+    def setUp(self):
+        self.config = {"claude": sys.executable, "codex": sys.executable, "cursor": sys.executable, "path": os.path.dirname(sys.executable)}
+        patcher = mock.patch.object(host, "candidates_for", return_value=["/clones/repo"])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def parse(self, **changes):
+        return host.parse_request(self.config, request(**changes))
+
+    def test_a_plain_question_is_accepted(self):
+        parsed = self.parse()
+        self.assertEqual((parsed["kind"], parsed["access"], parsed["isolated"]), (host.PULL_REQUEST, FULL_ACCESS, False))
+
+    def test_isolated_runs_are_read_only(self):
+        self.assertEqual(self.parse(worktree=True)["access"], READ_ONLY)
+
+    def test_a_review_starts_a_new_session(self):
+        session = "12345678-1234-1234-1234-123456789abc"
+        self.assertIsNone(self.parse(mode="review", session_id=session)["session_id"])
+        self.assertEqual(self.parse(session_id=session)["session_id"], session)
+
+    def test_bad_values_are_refused(self):
+        bad = [
+            {"repo": "-x/y"},
+            {"pr": 0},
+            {"mode": "delete"},
+            {"model": "--dangerously-skip-permissions"},
+            {"engine": "unknown"},
+            {"access": "root"},
+            {"session_id": "not-a-session"},
+            {"text": "  "},
+            {"path": "/somewhere/else"},
+            {"history": "x"},
+            {"selection": "x"},
+        ]
+        for change in bad:
+            with self.assertRaises((ValueError, TypeError), msg=str(change)):
+                self.parse(**change)
+
+    def test_modes_depend_on_the_kind_of_page(self):
+        self.assertEqual(self.parse(kind=host.ISSUE, mode="fix")["access"], FULL_ACCESS)
+        self.assertEqual(self.parse(kind=host.REPOSITORY, pr=None)["pr"], 0)
+        for change in ({"kind": host.ISSUE, "mode": "review"}, {"kind": host.REPOSITORY, "mode": "fix"}, {"kind": host.ISSUE, "pr": 0}):
+            with self.assertRaises(ValueError, msg=str(change)):
+                self.parse(**change)
+
+    def test_the_page_must_belong_to_the_repository(self):
+        self.assertTrue(self.parse(kind=host.REPOSITORY, page="https://github.com/octo/repo/blob/main/a.py#L3")["page"])
+        for page in ("https://github.com/octo/repo-evil/x", "https://example.com/octo/repo", "https://github.com/octo/repo\nx"):
+            with self.assertRaises(ValueError, msg=page):
+                self.parse(kind=host.REPOSITORY, page=page)
+
+    def test_a_read_only_agent_cannot_fix(self):
+        with self.assertRaises(ValueError):
+            self.parse(engine="cursor", mode="fix")
+        self.assertEqual(self.parse(engine="cursor")["access"], READ_ONLY)
+        self.assertIsNone(self.parse(engine="cursor", session_id="12345678-1234-1234-1234-123456789abc")["session_id"])
+
+
+class TextStreamTest(unittest.TestCase):
+    def setUp(self):
+        self.sent = []
+        patcher = mock.patch.object(host, "send", side_effect=self.sent.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_stage_lines_become_stage_messages(self):
+        stream = host.TextStream("r1")
+        with mock.patch.object(host, "TEXT_FLUSH_SECONDS", 0):
+            stream.feed("[[stage: Correctness]]\nFirst line\nsecond")
+            stream.feed(" half\n[[stage: Security review]]\nReport")
+        stream.close()
+        kinds = [(message["type"], message["text"], message.get("append")) for message in self.sent]
+        self.assertEqual(
+            kinds,
+            [
+                ("stage", "Correctness", None),
+                ("text", "First line\n", False),
+                ("text", "second half\n", True),
+                ("stage", "Security review", None),
+                ("text", "Report", False),
+            ],
+        )
+
+    def test_blank_text_is_not_sent(self):
+        stream = host.TextStream("r1")
+        stream.feed("\n\n")
+        stream.close()
+        self.assertEqual(self.sent, [])
+
+
+class LimitTest(unittest.TestCase):
+    def test_a_rejected_limit_becomes_a_limit_outcome(self):
+        outcome = host.with_limit({"type": "error", "message": "stopped"}, {"status": host.LIMIT_REJECTED, "resets_at": 5, "window": "five_hour"})
+        self.assertEqual(outcome, {"type": "limited", "message": "stopped", "resets_at": 5, "window": "five_hour"})
+
+    def test_a_limit_is_recognised_by_its_text(self):
+        self.assertEqual(host.with_limit({"type": "error", "message": "You've hit your usage limit"}, None)["type"], "limited")
+        self.assertEqual(host.with_limit({"type": "error", "message": "boom"}, None)["type"], "error")
+        self.assertEqual(host.with_limit({"type": "done"}, None), {"type": "done"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -38,15 +38,21 @@ Bug reports, ideas and pull requests are welcome. This page says how to send eac
 
 ## Checks before you open a pull request
 
-There is no test suite yet, so run these and try the change by hand:
+Run the checks:
 
 ```bash
-python3 -m py_compile host/*.py
-for file in extension/*.js; do node --check "$file"; done
-bash -n install.sh uninstall.sh
+./tests/run.sh
 ```
 
-Then, in the browser:
+It needs only Python 3, Node.js 18 or newer and git. It checks the syntax, then runs the host tests (`tests/host/`, `unittest`) and the extension tests (`tests/extension/`, Node's own test runner). The same script runs on every pull request, on Linux and macOS.
+
+| What is covered | Where |
+|---|---|
+| Prompts, input checks, clone lookup, worktrees, CI logs | `tests/host/` |
+| Agents: command lines, output parsing, Cursor against a stub of its protocol | `tests/host/test_engines.py` |
+| Runs, chats, sessions and access in the background script | `tests/extension/background.test.js` |
+
+Add a test with your change when it touches one of these. The side panel and the page script have no automated tests, and no test starts a real agent, so try the change by hand in the browser too:
 
 - [ ] Review a pull request from start to finish.
 - [ ] Ask a follow-up question.
