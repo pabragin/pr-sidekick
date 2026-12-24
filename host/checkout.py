@@ -9,6 +9,7 @@ import time
 MAX_SCAN_DEPTH = 3
 SCAN_LISTING_BUDGET = 5000
 SKIPPED_DIRECTORIES = {"node_modules", "Library", "vendor", "tmp", "Pods"}
+MEDIA_HOME_DIRECTORIES = {"Pictures", "Movies", "Music", "Videos", "Public", "Applications", "snap"}
 GIT_TIMEOUT_SECONDS = 10
 GH_TIMEOUT_SECONDS = 30
 FETCH_TIMEOUT_SECONDS = 120
@@ -106,11 +107,33 @@ def scan(directory, depth, found, budget):
             scan(entry.path, depth + 1, found, budget)
 
 
-def build_index(environment, config):
+def home_checkouts():
+    found = []
+    budget = {"left": SCAN_LISTING_BUDGET}
+    home = os.path.expanduser("~")
+    try:
+        entries = list(os.scandir(home))
+    except OSError:
+        return found
+    for entry in entries:
+        if entry.name.startswith(".") or entry.name in SKIPPED_DIRECTORIES or entry.name in MEDIA_HOME_DIRECTORIES:
+            continue
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                scan(entry.path, 1, found, budget)
+        except OSError:
+            continue
+    return found
+
+
+def build_index(environment, config, everywhere=False):
     checkouts = []
     budget = {"left": SCAN_LISTING_BUDGET}
     for root in config["roots"]:
         scan(os.path.expanduser(root), 0, checkouts, budget)
+    if everywhere or not config["roots"]:
+        known = {path for path, _ in checkouts}
+        checkouts += [checkout for checkout in home_checkouts() if checkout[0] not in known]
     clones = {}
     worktrees = {}
     for path, is_clone in checkouts:
@@ -162,6 +185,21 @@ def default_branch(environment, repo):
 def fetch_branch(environment, path, remote, branch):
     checked_git(environment, path, "fetch", "--no-tags", remote, f"refs/heads/{branch}", timeout=FETCH_TIMEOUT_SECONDS)
     return checked_git(environment, path, "rev-parse", "FETCH_HEAD^{commit}")
+
+
+def link_clone(environment, config_path, repo, path):
+    directory = os.path.realpath(os.path.expanduser(path.strip()))
+    if not os.path.exists(os.path.join(directory, ".git")):
+        raise ValueError(f"{directory} is not a git clone")
+    if repo.lower() not in remotes(environment, directory):
+        raise ValueError(f"{directory} has no git remote for {repo}")
+    with open(config_path) as config_file:
+        config = json.load(config_file)
+    config.setdefault("repos", {})[repo.lower()] = directory
+    with open(config_path, "w") as config_file:
+        json.dump(config, config_file, indent=2)
+        config_file.write("\n")
+    return config
 
 
 def current_branch(environment, path):

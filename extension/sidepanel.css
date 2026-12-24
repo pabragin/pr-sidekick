@@ -1089,3 +1089,26 @@ textarea::placeholder {
 .finding-actions .link:disabled {
   color: var(--fg-muted);
 }
+
+.link-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.link-form input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--canvas);
+  color: var(--fg);
+  font: 12px/1.5 var(--mono);
+}
+
+.link-form input:focus {
+  border-color: var(--accent);
+}

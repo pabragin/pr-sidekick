@@ -305,10 +305,23 @@ function appendChoices(entry) {
 
 function appendClone(entry) {
   const name = entry.repo.split('/')[1]
-  const callout = element('div', 'callout', `No local clone of ${entry.repo} was found. Clone it to review here?`)
+  const callout = element('div', 'callout', `No local clone of ${entry.repo} was found. Point to your clone, or clone it here.`)
+  const form = element('form', 'link-form')
+  const input = element('input')
+  input.type = 'text'
+  input.placeholder = `Folder of your clone, for example ~/git/${name}`
+  input.spellcheck = false
+  input.setAttribute('aria-label', 'Folder of your clone')
+  const use = element('button', 'btn btn-sm', 'Use this folder')
+  use.type = 'submit'
+  form.append(input, use)
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    if (input.value.trim()) chrome.runtime.sendMessage({ type: 'link-repo', key: view.pr.key, path: input.value.trim() })
+  })
   const choices = element('div', 'choices')
   for (const root of entry.roots) choiceButton(choices, `Clone into ${root}/${name}`, { type: 'clone-repo', root })
-  callout.append(choices)
+  callout.append(form, choices)
   elements.transcript.append(callout)
 }
 

@@ -39,7 +39,7 @@
    ./install.sh
    ```
 
-   It registers the local host for every supported browser it finds and writes `host/config.json`. To scan other folders for your clones, pass them: `./install.sh ~/Documents ~/code`.
+   It registers the local host for every supported browser it finds and writes `host/config.json`. It looks for your clones in the usual project folders of your home folder (`Documents`, `code`, `src`, `dev`, `Developer`, `projects`, `work`, `workspace`, `repos`, `git`, `github`, `go/src`, in either letter case). To name other folders, pass them: `./install.sh ~/Documents /srv/code`.
 
 2. Open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder.
 
@@ -95,7 +95,7 @@ The install prompt above asks your agent to check this and to propose the missin
 | Prompts | `host/prompts.py` | The review, question, new commits and CI prompts |
 | Agents | `host/engines.py`, `host/acp.py` | One class per agent: command line, read-only setup, output parsing, sign-in check, model list |
 
-1. The host scans the configured folders (3 levels deep) for git checkouts and matches the URLs of their git remotes to the repository in the URL. A clone whose `origin` is that repository comes first, but any remote counts, so a clone that tracks a fork as a second remote is found too, and the PR is fetched from that remote. Main clones win over linked worktrees. When no clone is found, the panel offers to clone the repository into one of the configured folders with `gh repo clone` and then continues.
+1. The host scans the configured folders (3 levels deep) for git checkouts and matches the URLs of their git remotes to the repository in the URL. A clone whose `origin` is that repository comes first, but any remote counts, so a clone that tracks a fork as a second remote is found too, and the PR is fetched from that remote. Main clones win over linked worktrees. When the configured folders have no clone of the repository, the host also looks through the whole home folder, 3 levels deep (hidden folders, `Library` and the media folders are skipped). On macOS the first such search may ask for access to `Desktop`, `Documents` or `Downloads`. When that finds nothing either, the panel asks for the folder of your clone, checks that it has a git remote for the repository and remembers it in `repos`, or offers to clone the repository into one of the configured folders with `gh repo clone`.
 2. It reads the PR title and description with `gh`, and the issues and pull requests the PR links: the closing issues GitHub shows on the PR page and every `#123` or issue URL in the description (at most 5, title and text). The agent checks the change against what they ask for. Then it fetches the PR head and base into `refs/pr-sidekick/pr-<n>-head` and `-base`. No branch and no working tree file is touched.
 3. It runs the selected agent headless in that folder with the diff range in the prompt and streams steps and text to the panel.
 4. Follow-up questions resume the same session. A question asked with another agent starts a new session for that agent and passes it the earlier questions and answers as context.
@@ -238,7 +238,7 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 |---|---|
 | `roots` | Folders to scan for clones |
 | `claude`, `codex`, `cursor` | Paths to the agent binaries |
-| `repos` | Optional clone paths for repositories the scan cannot match, for example a remote with an SSH host alias: `{"owner/repo": "~/work/repo"}` |
+| `repos` | Clone paths set by hand or from the panel, for repositories the scan cannot match, for example a remote with an SSH host alias: `{"owner/repo": "~/work/repo"}` |
 | `path` | `PATH` for the agents, `gh` and git |
 | `models` | Optional extra model ids per agent, for example `{"codex": ["gpt-6.3-astra"]}` |
 

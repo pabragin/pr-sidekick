@@ -28,6 +28,7 @@ from checkout import (
     has_commit,
     is_safe_branch,
     issue_details,
+    link_clone,
     linked_issues,
     locate_file,
     prepare_worktree,
@@ -67,7 +68,7 @@ LIMIT_REJECTED = "rejected"
 STAGE_PATTERN = re.compile(r"^[ \t]*\[\[stage:[ \t]*(.+?)[ \t]*\]\][ \t]*$")
 
 write_lock = threading.Lock()
-state = {"index": None, "process": None, "running": False, "cancelled": False}
+state = {"index": None, "everywhere": False, "process": None, "running": False, "cancelled": False}
 
 
 def load_config():
@@ -98,7 +99,13 @@ def is_valid_repo(repo):
 def candidates_for(config, repo, refresh=False):
     if state["index"] is None or refresh:
         state["index"] = build_index(environment_for(config), config)
-    return state["index"].get(repo.lower(), [])
+        state["everywhere"] = False
+    found = state["index"].get(repo.lower(), [])
+    if not found and not state["everywhere"]:
+        state["index"] = build_index(environment_for(config), config, everywhere=True)
+        state["everywhere"] = True
+        found = state["index"].get(repo.lower(), [])
+    return found
 
 
 class TextStream:
@@ -176,6 +183,18 @@ def handle_resolve(config, message):
         send({"type": "error", "id": message.get("id"), "message": "Invalid repository name"})
         return
     send({**repos_message(config, repo, refresh=bool(message.get("refresh"))), "id": message.get("id")})
+
+
+def handle_link(config, message):
+    repo = str(message.get("repo", ""))
+    path = str(message.get("path", ""))[:MAX_PATH_CHARS]
+    try:
+        if not is_valid_repo(repo) or not path.strip() or "\0" in path:
+            raise ValueError("Enter the folder of your clone")
+        config.update(link_clone(environment_for(config), CONFIG_PATH, repo, path))
+        send({**repos_message(config, repo, refresh=True), "id": message.get("id")})
+    except (ValueError, OSError) as error:
+        send({"type": "link-error", "id": message.get("id"), "message": str(error)})
 
 
 def handle_head(config, message):
@@ -552,6 +571,7 @@ HANDLERS = {
     "engines": handle_engines,
     "resolve": handle_resolve,
     "head": handle_head,
+    "link": handle_link,
     "locate": handle_locate,
     "run": handle_run,
     "clone": handle_clone,

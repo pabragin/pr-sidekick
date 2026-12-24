@@ -28,9 +28,19 @@ if [ "$#" -gt 0 ]; then
   ROOTS=("$@")
 else
   ROOTS=()
-  for candidate in "$HOME/Documents" "$HOME/code" "$HOME/src" "$HOME/Projects" "$HOME/dev" "$HOME/work" "$HOME/repos"; do
-    [ -d "$candidate" ] && ROOTS+=("$candidate")
+  for name in Documents code Code src source dev Dev Developer Development projects Projects work Work workspace Workspace repos Repos git Git github GitHub go/src; do
+    candidate="$HOME/$name"
+    [ -d "$candidate" ] || continue
+    known=""
+    for root in ${ROOTS[@]+"${ROOTS[@]}"}; do
+      [ "$candidate" -ef "$root" ] && known="yes"
+    done
+    [ -n "$known" ] || ROOTS+=("$candidate")
   done
+fi
+if [ "${#ROOTS[@]}" -eq 0 ]; then
+  echo "None of the usual project folders exists in $HOME. Clones will be looked up in the home folder itself;"
+  echo "run ./install.sh <folder> ... to name the folders that hold your clones."
 fi
 
 EXTENSION_ID="$("$PYTHON" - "$MANIFEST" <<'PY'
@@ -57,7 +67,7 @@ print("".join(chr(ord("a") + int(character, 16)) for character in digest))
 PY
 )"
 
-"$PYTHON" - "$ROOT/host/config.json" "$CLAUDE" "$CODEX" "$CURSOR" "$PATH" "${ROOTS[@]}" <<'PY'
+"$PYTHON" - "$ROOT/host/config.json" "$CLAUDE" "$CODEX" "$CURSOR" "$PATH" ${ROOTS[@]+"${ROOTS[@]}"} <<'PY'
 import json
 import sys
 
@@ -114,7 +124,7 @@ done
 echo "Extension id: $EXTENSION_ID"
 printf 'Native host:  %s\n' "${INSTALLED[@]}"
 echo "Agents:       ${CLAUDE:+claude }${CODEX:+codex }${CURSOR:+cursor}"
-echo "Scan roots:   ${ROOTS[*]}"
+echo "Scan roots:   ${ROOTS[*]:-(none, the home folder is searched)}"
 echo
 echo "Next: open chrome://extensions (edge://extensions, brave://extensions), enable Developer mode, click Load unpacked and select:"
 echo "  $ROOT/extension"

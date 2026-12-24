@@ -168,6 +168,7 @@ function handleHostMessage(current, message) {
   const { key } = current.pr
   const { engine, mode, text, label } = current
   if (message.type === 'repos') handleFolders(current, message)
+  else if (message.type === 'link-error') append(key, { kind: 'notice', text: message.message })
   else if (message.type === 'step') append(key, { kind: 'step', text: message.text, detail: message.detail })
   else if (message.type === 'stage') append(key, { kind: 'stage', text: message.text })
   else if (message.type === 'text') appendText(current, message)
@@ -371,6 +372,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (!current || !current.awaitingFolder || !current.port) return
     current.awaitingFolder = false
     current.port.postMessage({ type: 'clone', id: current.id, repo: current.pr.repo, root: message.root })
+  } else if (message.type === 'link-repo') {
+    const current = runs.get(message.key)
+    if (current && current.awaitingFolder && current.port) {
+      current.port.postMessage({ type: 'link', id: current.id, repo: current.pr.repo, path: message.path })
+    }
   } else if (message.type === 'panel-opened') refreshEngines(false)
   else if (message.type === 'check-engines') refreshEngines(true)
   else if (message.type === 'check-head') checkHead(message.url)
