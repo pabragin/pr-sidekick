@@ -50,7 +50,9 @@
 
    It registers the local host for every supported browser it finds and writes `host/config.json`. It looks for your clones in the usual project folders of your home folder (`Documents`, `code`, `src`, `dev`, `Developer`, `projects`, `work`, `workspace`, `repos`, `git`, `github`, `go/src`, in either letter case). To name other folders, pass them: `./install.sh ~/Documents /srv/code`.
 
-2. Open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder (`~/.pr-sidekick/app/extension` after the one-command install).
+2. Add the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/pr-sidekick/ooccifdelokainnojdbhkmpnfpnnefjp). It works in Chrome, Edge, Brave and Chromium.
+
+   To run it from the source instead, open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder (`~/.pr-sidekick/app/extension` after the one-command install).
 
    ![Chrome extensions page with Developer mode on and the Load unpacked button](docs/install-load-unpacked.png)
 
