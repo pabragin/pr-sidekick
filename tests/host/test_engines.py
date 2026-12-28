@@ -114,6 +114,13 @@ class CodexTest(unittest.TestCase):
         self.assertEqual(parse(message), [{"type": "text", "text": "Done"}])
         self.assertEqual(parse({"type": "turn.failed", "error": {"message": "no"}}), [{"type": "error", "message": "no"}])
 
+    def test_parser_drops_directive_lines(self):
+        parse = ENGINES["codex"].parser("/clone")
+        message = lambda text: {"type": "item.completed", "item": {"type": "agent_message", "text": text}}
+        self.assertEqual(parse(message('::browser-complete{title="Found browser access unavailable"}')), [])
+        self.assertEqual(parse(message('Checked.\n::browser-complete{title="x"}\nPosted.')), [{"type": "text", "text": "Checked.\nPosted."}])
+        self.assertEqual(parse(message("Use `::set-output{a}` inline")), [{"type": "text", "text": "Use `::set-output{a}` inline"}])
+
 
 class CursorTest(unittest.TestCase):
     def setUp(self):

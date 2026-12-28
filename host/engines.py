@@ -408,6 +408,7 @@ class CodexEngine(Engine):
         ],
     }
     prompt_from_stdin = "-"
+    directive_pattern = re.compile(r"^::[a-z][a-z-]*\{.*\}[ \t]*\n?", re.MULTILINE)
 
     def command(self, config, model, session_id, access, isolated, editing):
         command = [self.executable(config), "exec"]
@@ -445,7 +446,8 @@ class CodexEngine(Engine):
             if kind == "item.started" and item.get("type") == "command_execution":
                 return [{"type": "step", "text": self.describe_command(str(item.get("command") or ""))}]
             if kind == "item.completed" and item.get("type") == "agent_message" and item.get("text"):
-                return [{"type": "text", "text": item["text"]}]
+                text = self.directive_pattern.sub("", item["text"]).strip()
+                return [{"type": "text", "text": text}] if text else []
             if kind == "turn.completed":
                 return [{"type": "done"}]
             if kind == "turn.failed":
