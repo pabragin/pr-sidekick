@@ -1,11 +1,15 @@
 import unittest
 
-from stats import average
+from stats import average, top
 
 
 class StatsTest(unittest.TestCase):
     def test_average(self):
         self.assertEqual(average([1, 2, 3]), 2)
+
+    def test_top(self):
+        self.assertEqual(top([1, 3, 2], 2), [3, 2])
+        self.assertEqual(top([1, 3, 2], 0), [])
 
 
 if __name__ == "__main__":
