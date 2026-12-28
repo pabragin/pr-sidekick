@@ -310,7 +310,7 @@ def issue_fix_prompt(context, history, repo, number, base, remote, guidance):
 
 
 def push_command(branch, in_clone, remote):
-    return f"git push {remote} {branch}" if in_clone else f"git push {remote} HEAD:refs/heads/{branch}"
+    return f"git push {remote} {branch if in_clone else 'HEAD'}:refs/heads/{branch}"
 
 
 def fix_commands(branch, in_clone, remote):

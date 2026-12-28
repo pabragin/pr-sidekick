@@ -84,7 +84,7 @@ class DismissedFindingsTest(unittest.TestCase):
 
 class FixPromptTest(unittest.TestCase):
     def test_push_goes_to_the_branch_of_the_pull_request(self):
-        self.assertEqual(prompts.push_command("feature", True, "origin"), "git push origin feature")
+        self.assertEqual(prompts.push_command("feature", True, "origin"), "git push origin feature:refs/heads/feature")
         self.assertEqual(prompts.push_command("feature", False, "fork"), "git push fork HEAD:refs/heads/feature")
 
     def test_fix_commands_allow_only_one_push(self):
