@@ -87,8 +87,8 @@ THREADS_SUMMARY_TASK = f"""Go through the unresolved review threads of this pull
 One item per thread: `path:line` and the reviewer in bold, what is asked in one sentence, and whether the current code of the pull request already addresses it, which you check in the code.
 {THREADS_NOTE}"""
 FIX_IN_CLONE = (
-    "The working directory is my clone and it is on that branch. If it is behind the pull request head, fast-forward it first. "
-    "If it has diverged, or a file you need has uncommitted changes, stop and tell me."
+    "The working directory is my clone and it is on that branch, with no uncommitted changes to tracked files. "
+    "If it is behind the pull request head, fast-forward it first."
 )
 FIX_IN_WORKTREE = (
     "The working directory is a separate checkout of the pull request head commit with a detached HEAD, "

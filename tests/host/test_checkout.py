@@ -36,6 +36,38 @@ class IssueReferencesTest(unittest.TestCase):
         self.assertEqual(len(checkout.issue_references("octo/repo", 99, details)), checkout.MAX_LINKED_ISSUES)
 
 
+class FixInCloneTest(unittest.TestCase):
+    def setUp(self):
+        self.environment = support.environment()
+        self.clone = support.make_repository(support.temporary_directory(self), "clone")
+        self.first = support.commit(self.clone, {"a.txt": "one\n"}, "first")
+        self.head = support.commit(self.clone, {"a.txt": "two\n"}, "second")
+
+    def test_a_clean_clone_at_the_head_is_used(self):
+        self.assertTrue(checkout.can_fix_in_clone(self.environment, self.clone, self.head))
+
+    def test_a_clean_clone_behind_the_head_is_used(self):
+        support.run_git(self.clone, "reset", "--hard", "--quiet", self.first)
+        self.assertTrue(checkout.can_fix_in_clone(self.environment, self.clone, self.head))
+
+    def test_untracked_files_do_not_matter(self):
+        support.write(self.clone, "notes.txt", "mine\n")
+        self.assertTrue(checkout.can_fix_in_clone(self.environment, self.clone, self.head))
+
+    def test_uncommitted_changes_are_refused(self):
+        support.write(self.clone, "a.txt", "edited\n")
+        self.assertFalse(checkout.can_fix_in_clone(self.environment, self.clone, self.head))
+
+    def test_staged_changes_are_refused(self):
+        support.write(self.clone, "a.txt", "edited\n")
+        support.run_git(self.clone, "add", "a.txt")
+        self.assertFalse(checkout.can_fix_in_clone(self.environment, self.clone, self.head))
+
+    def test_unpushed_commits_are_refused(self):
+        support.commit(self.clone, {"b.txt": "local\n"}, "local only")
+        self.assertFalse(checkout.can_fix_in_clone(self.environment, self.clone, self.head))
+
+
 class RepositoryTest(unittest.TestCase):
     def setUp(self):
         self.root = support.temporary_directory(self)

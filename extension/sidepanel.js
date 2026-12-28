@@ -11,6 +11,9 @@ const REVIEW_WORDING =
   'Write it the way I would write it myself, in the language this repository uses for reviews, with no mention of AI or of this tool.'
 const SUGGESTION_WORDING =
   'When the fix for an inline finding is a small replacement you are sure of, add a GitHub suggestion block (```suggestion) with the exact new lines: attach that comment to exactly the lines it replaces and keep their indentation.'
+const commitPin = commit =>
+  `The review was made on commit ${commit}. Post with that commit as \`commit_id\`, so the comments stay on the code that was reviewed. If GitHub rejects that commit, stop and tell me instead of posting on another commit.`
+const PINNED_ACTIONS = ['Post findings', 'Request changes']
 const QUEUE_TTL_MS = 5 * 60 * 1000
 const MEDIA_PATTERN =
   /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}|https:\/\/(?:private-)?user-images\.githubusercontent\.com\/[\w./%-]+|(?:~|\/)[^\s`'"<>()|]*\.(?:mp4|webm|mov|png|jpe?g|gif|webp)(?![\w.])/gi
@@ -89,6 +92,18 @@ const SETUP_TEXTS = {
     button: 'The local program is older than this extension. Update downloads the new version from GitHub and installs it.',
   },
 }
+const SETUP_PROBLEMS = [
+  {
+    pattern: /forbidden/i,
+    title: 'The local program does not know this extension',
+    text: 'It is installed, but for another copy of the extension. Run the command again in a terminal: it registers this one. This panel continues on its own when it is done.',
+  },
+  {
+    pattern: /exited|failed to start|communicating/i,
+    title: 'The local program does not start',
+    text: 'It is registered, but it stops as soon as it starts: Python or one of its files may be missing. Run the command again in a terminal: it installs a fresh copy. This panel continues on its own when it is done.',
+  },
+]
 const LOCAL_NOTE = 'Runs in your local clone, with the project instructions and memory.'
 const EMPTY_TEXTS = {
   pr: {
@@ -419,6 +434,7 @@ function findingActions(entry, index, item, number) {
       text: `${FINDING_POST_PROMPT}\n\n<finding>\n${source}\n</finding>`,
       label: `Post finding ${number}`,
       action: true,
+      pinned: true,
       finding: post.dataset.finding,
     })
   })
@@ -800,7 +816,8 @@ function recheckSetup() {
 function renderSetup() {
   elements.setup.hidden = !needsSetup()
   if (!needsSetup()) return
-  const texts = SETUP_TEXTS[view.host.state] || SETUP_TEXTS[HOST_MISSING]
+  const problem = view.host.state === HOST_MISSING && SETUP_PROBLEMS.find(known => known.pattern.test(view.host.reason || ''))
+  const texts = problem || SETUP_TEXTS[view.host.state] || SETUP_TEXTS[HOST_MISSING]
   const selfUpdating = canUpdateHost() && view.host.state === HOST_OUTDATED
   const command = showsSetupCommand(selfUpdating)
   elements.setupTitle.textContent = texts.title
@@ -939,9 +956,11 @@ async function refreshActiveTab() {
   await loadChat()
 }
 
-function start(request) {
+function start({ pinned, ...request }) {
   if (!view.pr || isRunning()) return
-  chrome.runtime.sendMessage({ type: 'start', url: view.url, tabId: view.tabId, request: { ...request, page: view.url } })
+  const reviewed = pinned && view.chat && view.chat.reviewHead
+  const text = reviewed ? `${request.text}\n\n${commitPin(reviewed)}` : request.text
+  chrome.runtime.sendMessage({ type: 'start', url: view.url, tabId: view.tabId, request: { ...request, text, page: view.url } })
 }
 
 function startOver() {
@@ -1059,7 +1078,7 @@ elements.transcript.addEventListener('click', event => {
 
 for (const action of REVIEW_ACTIONS) {
   const posts = action.label !== 'Draft review first'
-  const request = { mode: 'ask', text: action.prompt, label: action.label, action: posts }
+  const request = { mode: 'ask', text: action.prompt, label: action.label, action: posts, pinned: PINNED_ACTIONS.includes(action.label) }
   addAction(elements.actions, action.label, action.variant, request, posts, PULL_REQUEST, 'review')
 }
 addAction(elements.actions, FIX_ALL_LABEL, 'btn-primary', { mode: 'fix', text: '', label: FIX_ALL_LABEL, action: true }, true, PULL_REQUEST, 'review')

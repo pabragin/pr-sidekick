@@ -33,6 +33,7 @@ from checkout import (
     link_clone,
     linked_issues,
     locate_file,
+    can_fix_in_clone,
     prepare_worktree,
     prune_worktrees,
     pull_request_details,
@@ -443,7 +444,7 @@ def fix_place(environment, request, details, head):
     branch = str(details.get("headRefName") or "")
     if not is_safe_branch(branch) or details.get("isCrossRepository"):
         raise ValueError("This pull request comes from a fork or its branch name is unusual, so the fix cannot be pushed from here")
-    if current_branch(environment, request["path"]) == branch:
+    if current_branch(environment, request["path"]) == branch and can_fix_in_clone(environment, request["path"], head):
         return request["path"], branch, True
     directory = prepare_worktree(environment, request["path"], request["repo"], request["pr"], head, FIX_WORKTREE)
     return directory, branch, False

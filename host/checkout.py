@@ -231,6 +231,15 @@ def current_branch(environment, path):
         return ""
 
 
+def can_fix_in_clone(environment, path, head):
+    try:
+        status = git(environment, path, "status", "--porcelain", "--untracked-files=no")
+        behind = git(environment, path, "merge-base", "--is-ancestor", "HEAD", str(head))
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return status.returncode == 0 and not status.stdout.strip() and behind.returncode == 0
+
+
 def run_gh(environment, arguments, cwd=None, timeout=GH_TIMEOUT_SECONDS):
     try:
         return subprocess.run(["gh", *arguments], cwd=cwd, env=environment, capture_output=True, text=True, timeout=timeout)

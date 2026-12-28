@@ -200,7 +200,7 @@ After a finished review the panel shows these buttons and **Check CI**. Each one
 Each finding of a review has its own links:
 
 - **Copy:** copies that finding as Markdown.
-- **Post to PR:** asks the agent to post only that finding, inline on its line when the line is in the diff, otherwise as a general comment. A posted finding shows **Post again**.
+- **Post to PR:** asks the agent to post only that finding, inline on its line when the line is in the diff, otherwise as a general comment. A posted finding shows **Post again**. This button, **Post findings** and **Request changes** pass the reviewed commit as `commit_id`, so after a new push the comments stay on the code that was reviewed.
 
 - **Fix** (your own pull request) or **Copy fix prompt** (someone else's): see "Fixing your own pull request".
 - **Dismiss:** folds the finding into one grey line with **Restore**, and remembers it for this repository in the browser (the last 30), so later reviews are told not to repeat it. The agent menu shows how many are kept and has **Forget them**.
@@ -217,7 +217,7 @@ The host compares the author of the pull request with your `gh` login. On your o
 
 - **Buttons:** every finding gets **Fix**, and the row under the review gets **Fix all findings**. **Approve** and **Request changes** are hidden, because GitHub does not accept them on your own pull request.
 - **What Fix does:** the agent makes the smallest change that fixes the finding, adds or updates a test when the code has tests, commits in the style of the repository and pushes to the branch of the pull request. It reports the changed `path:line` and the commit.
-- **Where it works:** in your clone when the clone is on the branch of the pull request (it stops when the branch has diverged or a file it needs has uncommitted changes). Otherwise in `~/.pr-sidekick/worktrees/<owner>/<repo>/fix-<n>`, a separate checkout of the pull request head, and it pushes with `git push origin HEAD:refs/heads/<branch>`; your working tree is untouched.
+- **Where it works:** in your clone when the clone is on the branch of the pull request, has no uncommitted changes to tracked files and no commits that are missing on GitHub; the host checks this before the agent starts. Otherwise in `~/.pr-sidekick/worktrees/<owner>/<repo>/fix-<n>`, a separate checkout of the pull request head, and it pushes with `git push origin HEAD:refs/heads/<branch>`; your working tree is untouched.
 - **After the push:** the panel shows the new commits notice, and **Review the new commits** checks the fix.
 - **Permissions:** for a fix Claude Code gets extra allow rules on top of your own settings and permission mode: file edits, single `git status`, `git diff`, `git log`, `git show`, `git add`, `git commit` and the one push command. Anything else, such as running tests, follows your settings. Cursor cannot fix: it runs read-only.
 
