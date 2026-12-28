@@ -4,3 +4,4 @@ __pycache__/
 host/models-*.json
 dist/
 .DS_Store
+node_modules/

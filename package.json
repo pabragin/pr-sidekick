@@ -1,0 +1,14 @@
+{
+  "name": "pr-sidekick",
+  "private": true,
+  "description": "Development tools for PR Sidekick: the extension itself has no dependencies",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "./tests/run.sh"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}

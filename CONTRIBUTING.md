@@ -44,15 +44,17 @@ Run the checks:
 ./tests/run.sh
 ```
 
-It needs only Python 3, Node.js 18 or newer and git. It checks the syntax, then runs the host tests (`tests/host/`, `unittest`) and the extension tests (`tests/extension/`, Node's own test runner). The same script runs on every pull request, on Linux.
+It needs Python 3, Node.js 22 or newer and git. The side panel tests use jsdom, the only development dependency: the script runs `npm ci` once when it is missing. The extension itself has no dependencies. The script checks the syntax, then runs the host tests (`tests/host/`, `unittest`) and the extension tests (`tests/extension/`, Node's own test runner). The same script runs on every pull request, on Linux.
 
 | What is covered | Where |
 |---|---|
 | Prompts, input checks, clone lookup, worktrees, CI logs | `tests/host/` |
 | Agents: command lines, output parsing, Cursor against a stub of its protocol | `tests/host/test_engines.py` |
 | Runs, chats, sessions and access in the background script | `tests/extension/background.test.js` |
+| Side panel: rendering of answers, finding buttons, setup card, menus, file and media links | `tests/extension/panel.test.js` |
+| Page script: the button, the tab title, scrolling to a line, selections | `tests/extension/content.test.js` |
 
-Add a test with your change when it touches one of these. The side panel and the page script have no automated tests, and no test starts a real agent, so try the change by hand in the browser too:
+Add a test with your change when it touches one of these. The panel and page tests run in jsdom, not in a browser, and no test starts a real agent, so try the change by hand in the browser too:
 
 - [ ] Review a pull request from start to finish.
 - [ ] Ask a follow-up question.
