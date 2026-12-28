@@ -75,6 +75,7 @@ MAX_DISMISSED_CHARS = 500
 NO_THREADS_TEXT = "There are no unresolved review threads on this pull request."
 THREADS_UNREADABLE_TEXT = "The review threads could not be read: the GitHub CLI is missing or not signed in."
 PULL_REQUEST = "pr"
+GITHUB_TOKEN_VARIABLES = frozenset({"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"})
 ISSUE = "issue"
 REPOSITORY = "repo"
 KINDS = (PULL_REQUEST, ISSUE, REPOSITORY)
@@ -325,13 +326,19 @@ def register_process(process):
     state["process"] = process
 
 
+def agent_environment(environment, access):
+    if access != READ_ONLY:
+        return environment
+    return {name: value for name, value in environment.items() if name not in GITHUB_TOKEN_VARIABLES}
+
+
 def run_engine(config, environment, request_id, engine, access, isolated, editing, model, cwd, prompt, session_id):
     started = time.monotonic()
     text = TextStream(request_id)
     outcome = None
     limit = None
     warned = False
-    stream = engine.stream(config, environment, model, session_id, access, isolated, editing, cwd, prompt, register_process)
+    stream = engine.stream(config, agent_environment(environment, access), model, session_id, access, isolated, editing, cwd, prompt, register_process)
     for message in stream:
         kind = message["type"]
         if kind == "text":

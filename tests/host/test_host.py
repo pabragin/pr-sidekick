@@ -92,6 +92,16 @@ class ParseRequestTest(unittest.TestCase):
         self.assertIsNone(self.parse(engine="cursor", session_id="12345678-1234-1234-1234-123456789abc")["session_id"])
 
 
+class AgentEnvironmentTest(unittest.TestCase):
+    ENVIRONMENT = {"PATH": "/bin", "GH_TOKEN": "a", "GITHUB_TOKEN": "b", "GH_ENTERPRISE_TOKEN": "c", "GITHUB_ENTERPRISE_TOKEN": "d", "ANTHROPIC_API_KEY": "e"}
+
+    def test_read_only_agent_gets_no_github_tokens(self):
+        self.assertEqual(host.agent_environment(self.ENVIRONMENT, READ_ONLY), {"PATH": "/bin", "ANTHROPIC_API_KEY": "e"})
+
+    def test_full_access_agent_keeps_the_environment(self):
+        self.assertEqual(host.agent_environment(self.ENVIRONMENT, FULL_ACCESS), self.ENVIRONMENT)
+
+
 class TextStreamTest(unittest.TestCase):
     def setUp(self):
         self.sent = []

@@ -75,31 +75,17 @@ const PAGE_STARTER = {
   label: 'Explain this page',
   prompt: 'Explain what I am looking at on this page: what this code or folder is for, how it is used by the rest of the repository, and what is worth knowing before changing it.',
 }
-const MAC = 'mac'
-const LINUX = 'linux'
 const WINDOWS = 'windows'
 const WINDOWS_TEXT = 'PR Sidekick works on macOS and Linux for now: its local program is not ready for Windows.'
-const PLATFORM_NAMES = { mac: 'macOS', linux: 'Linux' }
-const PLATFORM_STEPS = {
-  mac: [{ text: 'Tools, with Homebrew (skip the ones you have)', command: 'brew install git python gh' }],
-  linux: [
-    { text: 'Tools on Debian or Ubuntu (skip the ones you have)', command: 'sudo apt install git python3 gh' },
-    { text: 'Tools on Fedora', command: 'sudo dnf install git python3 gh' },
-  ],
-}
-const COMMON_STEPS = [
-  { text: 'Sign in to GitHub', command: 'gh auth login' },
-  { text: 'A coding agent, for example Claude Code (skip if you have Claude Code, Codex or Cursor)', command: 'curl -fsSL https://claude.ai/install.sh | bash' },
-]
-const HOST_STEP = { text: 'The local program of PR Sidekick', command: SETUP_COMMAND }
+const SETUP_RECHECK_MS = 3000
 const SETUP_TEXTS = {
   missing: {
-    title: 'Finish the setup in a terminal',
-    text: 'PR Sidekick runs your own coding agent on this computer, so it needs a small local program. Run these, restart the browser and press Check again.',
+    title: 'One command in a terminal',
+    text: 'PR Sidekick runs your own coding agent on this computer, so it needs a small local program. The command installs it and says what else is missing. This panel continues on its own when it is done.',
   },
   outdated: {
     title: 'Update the local host',
-    text: 'The local program is older than this extension. Run this in a terminal and press Check again.',
+    text: 'The local program is older than this extension. Run this in a terminal.',
     button: 'The local program is older than this extension. Update downloads the new version from GitHub and installs it.',
   },
 }
@@ -165,7 +151,6 @@ const elements = {
   setupTitle: document.getElementById('setup-title'),
   setupText: document.getElementById('setup-text'),
   setupSteps: document.getElementById('setup-steps'),
-  setupPlatform: document.getElementById('setup-platform'),
   setupUpdate: document.getElementById('setup-update'),
   setupError: document.getElementById('setup-error'),
   setupCheck: document.getElementById('setup-check'),
@@ -783,35 +768,33 @@ function renderEmpty() {
 
 function detectPlatform() {
   const name = `${(navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''}`.toLowerCase()
-  if (name.includes('win')) return WINDOWS
-  return name.includes('linux') || name.includes('cros') ? LINUX : MAC
+  return name.includes('win') ? WINDOWS : ''
 }
 
 function needsSetup() {
   return Boolean(view.host && view.host.state !== HOST_READY)
 }
 
-function setupStep(step) {
-  const item = element('li', 'setup-step')
-  item.append(element('div', '', step.text))
+function setupCommand() {
   const row = element('div', 'fix-command')
   const copy = element('button', 'link', 'Copy')
   copy.type = 'button'
   copy.addEventListener('click', async () => {
-    await navigator.clipboard.writeText(step.command)
+    await navigator.clipboard.writeText(SETUP_COMMAND)
     copy.textContent = 'Copied'
     setTimeout(() => (copy.textContent = 'Copy'), COPIED_MS)
   })
-  row.append(element('code', '', step.command), copy)
-  item.append(row)
-  return item
+  row.append(element('code', '', SETUP_COMMAND), copy)
+  return row
 }
 
-function setupSteps(selfUpdating) {
-  if (selfUpdating && !view.host.error) return []
-  if (view.host.state === HOST_OUTDATED) return [HOST_STEP]
-  if (view.platform === WINDOWS) return []
-  return [...PLATFORM_STEPS[view.platform], ...COMMON_STEPS, HOST_STEP]
+function showsSetupCommand(selfUpdating) {
+  if (selfUpdating && !view.host.error) return false
+  return view.host.state === HOST_OUTDATED || view.platform !== WINDOWS
+}
+
+function recheckSetup() {
+  if (needsSetup() && view.host.state === HOST_MISSING && !document.hidden) recheckEngines()
 }
 
 function renderSetup() {
@@ -819,14 +802,11 @@ function renderSetup() {
   if (!needsSetup()) return
   const texts = SETUP_TEXTS[view.host.state] || SETUP_TEXTS[HOST_MISSING]
   const selfUpdating = canUpdateHost() && view.host.state === HOST_OUTDATED
-  const steps = setupSteps(selfUpdating)
-  const other = view.platform === MAC ? LINUX : MAC
+  const command = showsSetupCommand(selfUpdating)
   elements.setupTitle.textContent = texts.title
   elements.setupText.textContent = selfUpdating ? texts.button : view.platform === WINDOWS ? WINDOWS_TEXT : texts.text
-  elements.setupSteps.replaceChildren(...steps.map(setupStep))
-  elements.setupSteps.hidden = steps.length === 0
-  elements.setupPlatform.hidden = view.host.state !== HOST_MISSING
-  elements.setupPlatform.textContent = `Show the steps for ${PLATFORM_NAMES[other]}`
+  if (command && !elements.setupSteps.firstChild) elements.setupSteps.append(setupCommand())
+  elements.setupSteps.hidden = !command
   elements.setupUpdate.hidden = !selfUpdating
   elements.setupUpdate.disabled = Boolean(view.host.updating)
   elements.setupUpdate.textContent = view.host.updating ? 'Updating…' : 'Update'
@@ -1054,10 +1034,6 @@ function addAction(container, label, variant, request, posts, kind, needs) {
 elements.review.addEventListener('click', () => start({ mode: 'review' }))
 elements.newReview.addEventListener('click', startOver)
 elements.staleReview.addEventListener('click', () => start({ mode: 'update', since: view.chat.reviewHead }))
-elements.setupPlatform.addEventListener('click', () => {
-  view.platform = view.platform === MAC ? LINUX : MAC
-  renderSetup()
-})
 elements.setupUpdate.addEventListener('click', updateHost)
 elements.setupCheck.addEventListener('click', () => {
   elements.setupCheck.textContent = 'Checking…'
@@ -1162,4 +1138,5 @@ async function initialize() {
 }
 
 setInterval(renderWorking, TIMER_INTERVAL_MS)
+setInterval(recheckSetup, SETUP_RECHECK_MS)
 initialize()

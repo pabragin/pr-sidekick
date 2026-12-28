@@ -1,6 +1,6 @@
 importScripts('shared.js')
 
-const INSTALL_HINT = `Run this in a terminal, restart the browser and try again:\n${SETUP_COMMAND}`
+const INSTALL_HINT = `Run this in a terminal and try again:\n${SETUP_COMMAND}`
 const UPDATE_FAILED_HINT = `The local host did not answer. Run this in a terminal instead:\n${SETUP_COMMAND}`
 const MAX_PARALLEL_RUNS = 3
 const BADGE_DONE = '✓'

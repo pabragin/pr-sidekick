@@ -136,4 +136,4 @@ else
   echo "Next: open chrome://extensions (edge://extensions, brave://extensions), enable Developer mode, click Load unpacked and select:"
   echo "  $ROOT/extension"
 fi
-echo "Then restart the browser once, so that it sees the local host."
+echo "Then open a pull request on GitHub: the panel finds the local host on its own."

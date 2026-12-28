@@ -1122,28 +1122,18 @@ textarea::placeholder {
 
 #setup-steps {
   margin: 12px 0 0;
-  padding-left: 20px;
 }
 
-.setup-step + .setup-step {
-  margin-top: 10px;
-}
-
-.setup-step .fix-command {
+#setup-steps .fix-command {
   align-items: flex-start;
   padding: 6px 10px;
   border-radius: 6px;
   background: var(--canvas-inset);
 }
 
-.setup-step code {
+#setup-steps code {
   flex: 1;
   user-select: all;
-}
-
-#setup-platform {
-  align-self: center;
-  margin-left: auto;
 }
 
 #setup .choices {

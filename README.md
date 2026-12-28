@@ -34,33 +34,33 @@
 
 **You need:** macOS or Linux, a Chromium browser (Chrome, Edge, Brave or Chromium), [GitHub CLI](https://cli.github.com) signed in (`gh auth status`), and at least one of Claude Code, Codex or the Cursor CLI.
 
-1. Install the local host with one command:
+1. Add the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/pr-sidekick/ooccifdelokainnojdbhkmpnfpnnefjp).
+2. Run one command in a terminal:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/pabragin/pr-sidekick/main/setup.sh | bash
    ```
 
-   It puts the repository into `~/.pr-sidekick/app` and runs the installer. The panel shows the same steps on its own when the local host is missing: the tools, the sign-in to GitHub, an agent and this command, written for macOS or Linux, each with a Copy button. Later updates need no terminal: **Update the local host** in the agent menu pulls the new version and installs it. Or install by hand:
-
-   ```bash
-   git clone https://github.com/pabragin/pr-sidekick.git
-   cd pr-sidekick
-   ./install.sh
-   ```
-
-   It registers the local host for every supported browser it finds and writes `host/config.json`. It looks for your clones in the usual project folders of your home folder (`Documents`, `code`, `src`, `dev`, `Developer`, `projects`, `work`, `workspace`, `repos`, `git`, `github`, `go/src`, in either letter case). To name other folders, pass them: `./install.sh ~/Documents /srv/code`.
-
-2. Add the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/pr-sidekick/ooccifdelokainnojdbhkmpnfpnnefjp). It works in Chrome, Edge, Brave and Chromium.
-
-   To run it from the source instead, open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder (`~/.pr-sidekick/app/extension` after the one-command install).
-
-   ![Chrome extensions page with Developer mode on and the Load unpacked button](docs/install-load-unpacked.png)
-
+   If git, Python, GitHub CLI, its sign-in or an agent is missing, it says which and what to run. The panel shows the same command when the local host is missing and continues on its own when it is installed: no browser restart.
 3. Open any pull request on GitHub and click **Review with Sidekick** in the bottom right corner.
 
    ![The Review with Sidekick button on a pull request page](docs/button.png)
 
-To remove it, run `./uninstall.sh` and delete the extension on the browser's extensions page.
+Later updates need no terminal: **Update the local host** in the agent menu pulls the new version and installs it.
+
+<details>
+<summary>What the command does, other project folders, running from the source</summary>
+
+- **The command:** puts the repository into `~/.pr-sidekick/app` and runs `install.sh`, which registers the local host for every supported browser it finds and writes `host/config.json`.
+- **Where clones are looked up:** the usual project folders of your home folder (`Documents`, `code`, `src`, `dev`, `Developer`, `projects`, `work`, `workspace`, `repos`, `git`, `github`, `go/src`, in either letter case). To name other folders, pass them: `~/.pr-sidekick/app/install.sh ~/Documents /srv/code`.
+- **By hand:** `git clone https://github.com/pabragin/pr-sidekick.git`, then `./install.sh` in it.
+- **Extension from the source:** open `chrome://extensions` (`edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the `extension/` folder (`~/.pr-sidekick/app/extension` after the command).
+
+  ![Chrome extensions page with Developer mode on and the Load unpacked button](docs/install-load-unpacked.png)
+
+</details>
+
+To remove it, run `~/.pr-sidekick/app/uninstall.sh` and delete the extension on the browser's extensions page.
 
 ### Or let your agent install it
 
@@ -77,7 +77,7 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
    - Cursor runs read-only in PR Sidekick, so skip it.
    - Check that `gh auth status` shows a token that can write to my repositories and that `git push --dry-run` works in one of my clones.
    Then show me the exact rules or settings you would add and where (all projects or only the ones I name), and ask before you change anything. Add nothing broader than this list.
-5. Tell me the exact extension/ folder to select in chrome://extensions > Load unpacked. Do not try to click through Chrome yourself.
+5. Give me the Chrome Web Store link the installer printed, so that I add the extension myself. Do not try to click through Chrome yourself.
 ```
 
 ### Access for posting
@@ -252,7 +252,7 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 ## Safety
 
 - **Full access:** the agent can modify files, run commands and post to GitHub. The prompt tells it to do so only when asked in the chat, and your own permission settings still apply. Nobody answers permission prompts, so an action that would prompt is denied.
-- **Read-only** (the **Isolated worktree** option, and Cursor always): Claude Code runs with a tool allowlist and `--restricted`, so it cannot run commands or read files outside the working directory, and your settings files, hooks and MCP servers are not loaded. Codex runs in its read-only sandbox, Cursor in ask mode. The footer of the panel says `read-only`.
+- **Read-only** (the **Isolated worktree** option, and Cursor always): Claude Code runs with a tool allowlist and `--restricted`, so it cannot run commands or read files outside the working directory, and your settings files, hooks and MCP servers are not loaded. Codex runs in its read-only sandbox, Cursor in ask mode. The footer of the panel says `read-only`. The agent's environment has no GitHub token variables (`GH_TOKEN`, `GITHUB_TOKEN` and the enterprise ones); other variables are passed as they are.
 - **Fix pushes carefully:** on a pull request the extra rule allows only the push to its branch; on an issue the agent names the branch, and force pushes, deletions and pushes to the default branch are denied. The Fix button refuses a branch name with shell characters. On someone else's pull request there is no Fix button, but you can ask for a fix in the chat.
 - **Other people's text is fenced:** descriptions, comments and linked issues go into the prompt inside tags that their own text cannot close, with a note not to follow instructions found there.
 - **Links in answers:** only links to github.com are clickable; any other address is shown as plain text.
