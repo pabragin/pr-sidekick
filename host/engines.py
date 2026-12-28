@@ -178,8 +178,12 @@ class Engine:
     def command(self, config, model, session_id, access, isolated, editing):
         raise NotImplementedError
 
+    def place_arguments(self, environment, access, path):
+        return []
+
     def stream(self, config, environment, model, session_id, access, isolated, editing, path, prompt, register):
-        process = spawn(self.command(config, model, session_id, access, isolated, editing), path, environment)
+        command = [*self.command(config, model, session_id, access, isolated, editing), *self.place_arguments(environment, access, path)]
+        process = spawn(command, path, environment)
         register(process)
         stderr_tail = collect_stderr(process)
         process.stdin.write(prompt)
@@ -211,7 +215,7 @@ class ClaudeEngine(Engine):
         ("haiku", "Haiku", "Fastest, for light questions"),
     ]
     tool_note = (
-        "- Bash runs only single `gh pr view`, `gh pr diff`, `git show`, `git diff`, `git log` and `git blame` commands. "
+        "- Bash runs only single `gh pr view`, `gh pr diff`, `git show`, `git diff` and `git log` commands. "
         "Pipes, redirects, `;`, `&&` and `git -C` are denied, so use Read, Grep and Glob for everything else."
     )
     install_step = {"text": "Install Claude Code", "command": "curl -fsSL https://claude.ai/install.sh | bash"}
@@ -227,7 +231,6 @@ class ClaudeEngine(Engine):
         "Bash(git diff:*)",
         "Bash(git log:*)",
         "Bash(git show:*)",
-        "Bash(git blame:*)",
     ]
     disallowed_tools = [
         "Bash(git diff * --output*)",
@@ -395,8 +398,16 @@ class CodexEngine(Engine):
 
     overrides = {
         READ_ONLY: ["-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"'],
-        FULL_ACCESS: ["-c", 'approvals_reviewer="auto_review"', "-c", 'sandbox_mode="workspace-write"'],
+        FULL_ACCESS: [
+            "-c",
+            'approvals_reviewer="auto_review"',
+            "-c",
+            'sandbox_mode="workspace-write"',
+            "-c",
+            "sandbox_workspace_write.network_access=true",
+        ],
     }
+    prompt_from_stdin = "-"
 
     def command(self, config, model, session_id, access, isolated, editing):
         command = [self.executable(config), "exec"]
@@ -405,7 +416,16 @@ class CodexEngine(Engine):
         command += ["--json", *self.overrides[access]]
         if model:
             command += ["-m", model]
-        return command + ["-"]
+        return command
+
+    def place_arguments(self, environment, access, path):
+        if access != FULL_ACCESS:
+            return [self.prompt_from_stdin]
+        located = output_of(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir"], environment)
+        git_directories = list(dict.fromkeys(line for line in located.splitlines() if os.path.isdir(line)))
+        if not git_directories:
+            return [self.prompt_from_stdin]
+        return ["-c", f"sandbox_workspace_write.writable_roots={json.dumps(git_directories)}", self.prompt_from_stdin]
 
     def describe_command(self, command):
         try:

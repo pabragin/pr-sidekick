@@ -1,6 +1,9 @@
+import json
 import os
 import stat
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -27,6 +30,11 @@ class ClaudeCommandTest(unittest.TestCase):
         self.assertEqual(command[command.index("--tools") + 1], "Read,Grep,Glob,Bash")
         self.assertEqual(command[command.index("--model") + 1], "opus")
         self.assertEqual(command[command.index("--resume") + 1], "session-1")
+
+    def test_read_only_has_no_command_that_reads_a_file_by_path(self):
+        command = self.command(None, None, READ_ONLY, False, None)
+        allowed = command[command.index("--allowedTools") + 1 : command.index("--disallowedTools")]
+        self.assertNotIn("Bash(git blame:*)", allowed)
 
     def test_a_fix_gets_its_commands_and_its_denials(self):
         editing = {"commands": ["git add:*", "git push origin feature"], "denied": ["*git push*--force*"]}
@@ -77,6 +85,25 @@ class CodexTest(unittest.TestCase):
         resumed = ENGINES["codex"].command(CONFIG, None, "thread-1", FULL_ACCESS, False, None)
         self.assertEqual(resumed[1:4], ["exec", "resume", "thread-1"])
         self.assertIn('sandbox_mode="workspace-write"', resumed)
+
+    def test_full_access_can_reach_the_network_and_write_to_the_git_directory(self):
+        engine = ENGINES["codex"]
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            placed = engine.place_arguments(dict(os.environ), FULL_ACCESS, directory)
+            self.assertEqual(placed[-1], "-")
+            self.assertEqual(placed[1], f"sandbox_workspace_write.writable_roots={json.dumps([os.path.join(os.path.realpath(directory), '.git')])}")
+            self.assertEqual(engine.place_arguments(dict(os.environ), READ_ONLY, directory), ["-"])
+            worktree = os.path.join(os.path.realpath(directory), "tree")
+            subprocess.run(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c"], check=True)
+            subprocess.run(["git", "-C", directory, "worktree", "add", "-q", worktree], check=True)
+            git_directory = os.path.join(os.path.realpath(directory), ".git")
+            roots = json.dumps([git_directory, os.path.join(git_directory, "worktrees", "tree")])
+            self.assertEqual(engine.place_arguments(dict(os.environ), FULL_ACCESS, worktree)[1], f"sandbox_workspace_write.writable_roots={roots}")
+        self.assertIn("sandbox_workspace_write.network_access=true", engine.command(CONFIG, None, None, FULL_ACCESS, False, None))
+        self.assertNotIn("sandbox_workspace_write.network_access=true", engine.command(CONFIG, None, None, READ_ONLY, False, None))
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(engine.place_arguments(dict(os.environ), FULL_ACCESS, directory), ["-"])
 
     def test_parser_reads_commands_messages_and_errors(self):
         parse = ENGINES["codex"].parser("/clone")

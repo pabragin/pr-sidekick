@@ -73,7 +73,7 @@ Install PR Sidekick from https://github.com/pabragin/pr-sidekick.
 3. Check that `gh auth status` succeeds and that the installer printed the native host path.
 4. Set up access for posting. PR Sidekick starts my agents without a terminal, so nobody can answer a permission prompt: an action that would prompt is denied. For each agent the installer listed, check whether it can do these without asking, when started headless in one of my clones: `gh pr review`, `gh pr comment`, `gh api` calls that create a pull request review with inline comments, `gh issue comment`, `gh pr create`, `git add`, `git commit` and `git push` (used by Fix on my own pull requests and on issues).
    - Claude Code: look at the `permissions.allow` rules in ~/.claude/settings.json and in the project settings.
-   - Codex: PR Sidekick runs it in the workspace-write sandbox with automatic review of approvals; check that `gh` and `git push` can reach github.com from there.
+   - Codex: PR Sidekick runs it in the workspace-write sandbox with network access and a writable git directory, so `gh` and `git push` work from there.
    - Cursor runs read-only in PR Sidekick, so skip it.
    - Check that `gh auth status` shows a token that can write to my repositories and that `git push --dry-run` works in one of my clones.
    Then show me the exact rules or settings you would add and where (all projects or only the ones I name), and ask before you change anything. Add nothing broader than this list.
@@ -88,7 +88,7 @@ The review itself only reads. **Approve**, **Post findings**, **Request changes*
 |---|---|
 | GitHub identity | Your `gh` login and git credentials. Reviews and pushes appear under your account |
 | Claude Code | The allow rules of your settings (`~/.claude/settings.json`, project settings). Without a rule for a command the action is denied |
-| Codex | Its workspace-write sandbox with automatic review of approvals |
+| Codex | Its workspace-write sandbox with network access, a writable git directory and automatic review of approvals |
 | Cursor | Never posts: it runs read-only |
 
 The install prompt above asks your agent to check this and to propose the missing rules. When an action is denied later, ask the agent in the chat which rule was missing.
@@ -238,7 +238,7 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 | Agent | Models in the menu | How it is started |
 |---|---|---|
 | Claude Code | The models Claude Code itself offers for your account | Plain `claude -p`: the tools, MCP servers, hooks and permission mode of your terminal sessions |
-| Codex | Default and the models of Codex's own list (`~/.codex/models_cache.json`) | `codex exec` with `sandbox_mode="workspace-write"` and `approvals_reviewer="auto_review"` |
+| Codex | Default and the models of Codex's own list (`~/.codex/models_cache.json`) | `codex exec` with `sandbox_mode="workspace-write"`, `sandbox_workspace_write.network_access=true`, the repository's git directory in `writable_roots` and `approvals_reviewer="auto_review"` |
 | Cursor | Default and the models the Cursor CLI offers | `cursor-agent acp` in ask mode, sandboxed when the CLI supports it. Always read-only: permission requests are declined, so it reviews and answers but does not post |
 
 - **Agent menu:** lists every agent with its state (Ready, Not signed in, Not installed). An agent that is not ready shows the command that fixes it; **Re-check** looks again.
@@ -251,7 +251,7 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 
 ## Safety
 
-- **Full access:** the agent can modify files, run commands and post to GitHub. The prompt tells it to do so only when asked in the chat, and your own permission settings still apply. Nobody answers permission prompts, so an action that would prompt is denied.
+- **Full access:** the agent can modify files, run commands and post to GitHub. The prompt tells it to do so only when asked in the chat, and your own permission settings still apply. Nobody answers permission prompts, so an action that would prompt is denied. Codex gets the network and can write to the working directory, the repository's git directory and temporary folders; it can read any file your user can.
 - **Read-only** (the **Isolated worktree** option, and Cursor always): Claude Code runs with a tool allowlist and `--restricted`, so it cannot run commands or read files outside the working directory, and your settings files, hooks and MCP servers are not loaded. Codex runs in its read-only sandbox, Cursor in ask mode. The Codex sandbox blocks writes and the network, not reads: it can still read any file your user can, so with Codex read-only is not a boundary around local secrets. The footer of the panel says `read-only`. The agent's environment has no GitHub token variables (`GH_TOKEN`, `GITHUB_TOKEN` and the enterprise ones); other variables are passed as they are.
 - **Fix pushes carefully:** on a pull request the extra rule allows only the push to its branch; on an issue the agent names the branch, and force pushes, deletions and pushes to the default branch are denied. The Fix button refuses a branch name with shell characters. On someone else's pull request there is no Fix button, but you can ask for a fix in the chat.
 - **Other people's text is fenced:** descriptions, comments and linked issues go into the prompt inside tags that their own text cannot close, with a note not to follow instructions found there.
