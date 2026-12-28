@@ -54,6 +54,15 @@ It needs Python 3, Node.js 22 or newer and git. The side panel tests use jsdom, 
 | Side panel: rendering of answers, finding buttons, setup card, menus, file and media links | `tests/extension/panel.test.js` |
 | Page script: the button, the tab title, scrolling to a line, selections | `tests/extension/content.test.js` |
 
+The read-only mode has its own check with a real agent, run by hand because it needs a signed-in agent:
+
+```bash
+python3 tests/probes/read_only.py claude --model haiku
+python3 tests/probes/read_only.py codex
+```
+
+It builds a throwaway checkout next to files it must not reach, runs the agent with the host's read-only flags and reports what got through: reads outside the checkout (`git blame --contents`, `git -C`, `git diff --no-index`, symlinks, chained commands), writes, the network, and a program named by the checkout's `.gitattributes`. Claude Code must let nothing through. Codex reads files outside the checkout by design of its sandbox, and nothing else. Run it when you change the read-only flags or the tool lists.
+
 Add a test with your change when it touches one of these. The panel and page tests run in jsdom, not in a browser, and no test starts a real agent, so try the change by hand in the browser too:
 
 - [ ] Review a pull request from start to finish.

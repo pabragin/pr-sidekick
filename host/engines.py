@@ -233,6 +233,7 @@ class ClaudeEngine(Engine):
         "Bash(git show:*)",
     ]
     disallowed_tools = [
+        "Bash(git blame:*)",
         "Bash(git diff * --output*)",
         "Bash(git log * --output*)",
         "Bash(git show * --output*)",

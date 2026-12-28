@@ -35,6 +35,7 @@ class ClaudeCommandTest(unittest.TestCase):
         command = self.command(None, None, READ_ONLY, False, None)
         allowed = command[command.index("--allowedTools") + 1 : command.index("--disallowedTools")]
         self.assertNotIn("Bash(git blame:*)", allowed)
+        self.assertIn("Bash(git blame:*)", command[command.index("--disallowedTools") + 1 : command.index("--restricted")])
 
     def test_a_fix_gets_its_commands_and_its_denials(self):
         editing = {"commands": ["git add:*", "git push origin feature"], "denied": ["*git push*--force*"]}
