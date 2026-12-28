@@ -50,6 +50,11 @@ class FixInCloneTest(unittest.TestCase):
         support.run_git(self.clone, "reset", "--hard", "--quiet", self.first)
         self.assertTrue(checkout.can_fix_in_clone(self.environment, self.clone, self.head))
 
+    def test_signing_is_read_from_the_configuration(self):
+        self.assertFalse(checkout.signs_commits(self.environment, self.clone))
+        support.run_git(self.clone, "config", "commit.gpgsign", "true")
+        self.assertTrue(checkout.signs_commits(self.environment, self.clone))
+
     def test_untracked_files_do_not_matter(self):
         support.write(self.clone, "notes.txt", "mine\n")
         self.assertTrue(checkout.can_fix_in_clone(self.environment, self.clone, self.head))

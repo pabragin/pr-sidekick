@@ -232,6 +232,13 @@ def current_branch(environment, path):
         return ""
 
 
+def signs_commits(environment, path):
+    try:
+        return git(environment, path, "config", "--type=bool", "--get", "commit.gpgsign").stdout.strip() == "true"
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def can_fix_in_clone(environment, path, head):
     try:
         status = git(environment, path, "status", "--porcelain", "--untracked-files=no")

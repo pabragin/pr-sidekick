@@ -34,6 +34,7 @@ from checkout import (
     linked_issues,
     locate_file,
     can_fix_in_clone,
+    signs_commits,
     prepare_worktree,
     prune_worktrees,
     pull_request_details,
@@ -74,6 +75,7 @@ MEDIA_CHUNK_BYTES = 512 * 1024
 MAX_DISMISSED = 30
 MAX_DISMISSED_CHARS = 500
 NO_THREADS_TEXT = "There are no unresolved review threads on this pull request."
+SIGNING_TEXT = "Commits are signed here: if a passphrase window appears, answer it, the run waits for it"
 UNEXPECTED_ERROR_TEXT = "The local host hit an unexpected error"
 THREADS_UNREADABLE_TEXT = "The review threads could not be read: the GitHub CLI is missing or not signed in."
 PULL_REQUEST = "pr"
@@ -451,12 +453,18 @@ def fix_place(environment, request, details, head):
     return directory, branch, False
 
 
+def note_signing(environment, request_id, path):
+    if signs_commits(environment, path):
+        send({"type": "step", "id": request_id, "text": SIGNING_TEXT})
+
+
 def issue_fix(environment, request_id, request, context, remote):
     repo, number, path = request["repo"], request["pr"], request["path"]
     send({"type": "step", "id": request_id, "text": "Preparing a checkout of the default branch"})
     base = default_branch(environment, repo)
     commit = fetch_branch(environment, path, remote, base)
     directory = prepare_worktree(environment, path, repo, number, commit, ISSUE_WORKTREE)
+    note_signing(environment, request_id, directory)
     prompt = prompts.issue_fix_prompt(context, request["history"], repo, number, base, remote, request["text"])
     editing = {"commands": prompts.issue_fix_commands(remote), "denied": prompts.issue_fix_denials(base)}
     return prompt, directory, editing
@@ -553,9 +561,10 @@ def run(config, message):
         elif mode == "fix":
             send({"type": "step", "id": request_id, "text": "Preparing the branch"})
             cwd, branch, in_clone = fix_place(environment, request, details, head)
+            note_signing(environment, request_id, cwd)
             remote = remote_for(environment, path, repo)
             editing = {"commands": prompts.fix_commands(branch, in_clone, remote)}
-            prompt = prompts.fix_prompt(context, history, branch, in_clone, remote, request["text"])
+            prompt = prompts.fix_prompt(context, history, branch, in_clone, remote, head, request["text"])
         elif mode == "threads":
             send({"type": "step", "id": request_id, "text": "Reading the review threads"})
             threads = review_threads(environment, repo, pr)
@@ -565,9 +574,10 @@ def run(config, message):
             if change["fixable"] and access == FULL_ACCESS:
                 send({"type": "step", "id": request_id, "text": "Preparing the branch"})
                 cwd, branch, in_clone = fix_place(environment, request, details, head)
+                note_signing(environment, request_id, cwd)
                 remote = remote_for(environment, path, repo)
                 editing = {"commands": prompts.fix_commands(branch, in_clone, remote)}
-                prompt = prompts.threads_prompt(context, history, branch, in_clone, remote, threads)
+                prompt = prompts.threads_prompt(context, history, branch, in_clone, remote, head, threads)
             else:
                 prompt = prompts.threads_summary_prompt(context, history, threads)
         elif mode == "update":

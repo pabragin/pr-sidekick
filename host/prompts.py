@@ -88,7 +88,9 @@ One item per thread: `path:line` and the reviewer in bold, what is asked in one 
 {THREADS_NOTE}"""
 FIX_IN_CLONE = (
     "The working directory is my clone and it is on that branch, with no uncommitted changes to tracked files. "
-    "If it is behind the pull request head, fast-forward it first."
+    "If it is behind the pull request head, fast-forward it first. "
+    "I may commit here while you work, so before pushing run `git log --format=%H {head}..HEAD`: it must list only the commits you made in this run. "
+    "If it lists any other commit, do not push and tell me which commits are not yours."
 )
 FIX_IN_WORKTREE = (
     "The working directory is a separate checkout of the pull request head commit with a detached HEAD, "
@@ -315,10 +317,10 @@ def fix_commands(branch, in_clone, remote):
     return [*FIX_COMMANDS, *(FIX_CLONE_COMMANDS if in_clone else []), push_command(branch, in_clone, remote)]
 
 
-def fix_prompt(context, history, branch, in_clone, remote, finding):
+def fix_prompt(context, history, branch, in_clone, remote, head, finding):
     task = FIX_TASK.format(
         branch=branch,
-        place=FIX_IN_CLONE if in_clone else FIX_IN_WORKTREE,
+        place=FIX_IN_CLONE.format(head=head) if in_clone else FIX_IN_WORKTREE,
         push=push_command(branch, in_clone, remote),
     )
     return join(context, history_block(history), task, f"<finding>\n{untrusted(finding.strip()) or ALL_FINDINGS}\n</finding>")
@@ -338,10 +340,10 @@ def threads_block(threads):
     return "\n\n".join(blocks)
 
 
-def threads_prompt(context, history, branch, in_clone, remote, threads):
+def threads_prompt(context, history, branch, in_clone, remote, head, threads):
     task = THREADS_TASK.format(
         branch=branch,
-        place=FIX_IN_CLONE if in_clone else FIX_IN_WORKTREE,
+        place=FIX_IN_CLONE.format(head=head) if in_clone else FIX_IN_WORKTREE,
         push=push_command(branch, in_clone, remote),
     )
     return join(context, history_block(history), task, threads_block(threads))
