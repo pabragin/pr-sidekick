@@ -62,6 +62,7 @@ ISSUE_REFERENCE_PATTERN = re.compile(r"(?:(?<![\w/&])#|github\.com/([\w.-]+/[\w.
 REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 REMOTE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 DEFAULT_REMOTE = "origin"
+LEADING_PATH_PATTERN = re.compile(r"^(?:\./|/)+")
 OLD_SIDE = "L"
 NEW_SIDE = "R"
 
@@ -435,7 +436,7 @@ def issue_details(environment, repo, number):
 
 
 def locate_file(environment, path, pr, cited):
-    wanted = cited.lstrip("./")
+    wanted = LEADING_PATH_PATTERN.sub("", cited)
     head = (stored_refs(environment, path, pr)[0] if pr else None) or "HEAD"
     if not wanted:
         return None
@@ -444,8 +445,13 @@ def locate_file(environment, path, pr, cited):
     except (OSError, subprocess.TimeoutExpired):
         return None
     names = [name for name in listed.stdout.split("\0") if name]
-    matches = [name for name in names if name == wanted or name.endswith(f"/{wanted}") or wanted.endswith(f"/{name}")]
-    return min(matches, key=len) if matches else None
+    if wanted in names:
+        return wanted
+    deeper = [name for name in names if name.endswith(f"/{wanted}")]
+    if deeper:
+        return min(deeper, key=len)
+    shallower = [name for name in names if wanted.endswith(f"/{name}")]
+    return max(shallower, key=len) if shallower else None
 
 
 def file_anchor(path):

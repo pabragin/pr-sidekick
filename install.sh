@@ -19,8 +19,12 @@ PYTHON="$(python3 -c 'import sys; print(sys.executable)')"
 CLAUDE="$(command -v claude || true)"
 CODEX="$(command -v codex || true)"
 CURSOR="$(command -v cursor-agent || true)"
-command -v gh >/dev/null
-command -v git >/dev/null
+for tool in gh git; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "PR Sidekick needs $tool. Install it and run this again." >&2
+    exit 1
+  fi
+done
 if [ -z "$CLAUDE$CODEX$CURSOR" ]; then
   echo "No coding agent found. Install Claude Code, Codex or the Cursor CLI and run this again." >&2
   exit 1

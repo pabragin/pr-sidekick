@@ -210,7 +210,7 @@ def history_block(history):
         question = str(turn.get("question") or "").strip()[:MAX_HISTORY_QUESTION_CHARS]
         answer = str(turn.get("answer") or "").strip()[:MAX_HISTORY_ANSWER_CHARS]
         if question or answer:
-            turns.append(f"<earlier_question>\n{question}\n</earlier_question>\n<earlier_answer>\n{answer}\n</earlier_answer>")
+            turns.append(f"<earlier_question>\n{untrusted(question)}\n</earlier_question>\n<earlier_answer>\n{untrusted(answer)}\n</earlier_answer>")
     if not turns:
         return ""
     return (
@@ -321,7 +321,7 @@ def fix_prompt(context, history, branch, in_clone, remote, finding):
         place=FIX_IN_CLONE if in_clone else FIX_IN_WORKTREE,
         push=push_command(branch, in_clone, remote),
     )
-    return join(context, history_block(history), task, f"<finding>\n{finding.strip() or ALL_FINDINGS}\n</finding>")
+    return join(context, history_block(history), task, f"<finding>\n{untrusted(finding.strip()) or ALL_FINDINGS}\n</finding>")
 
 
 def threads_block(threads):

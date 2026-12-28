@@ -174,6 +174,18 @@ class MediaTest(unittest.TestCase):
         self.assertEqual(self.sent[-1]["type"], "media-error")
 
 
+class UnexpectedErrorTest(unittest.TestCase):
+    def test_the_panel_is_told_when_a_run_fails_in_an_unforeseen_way(self):
+        sent = []
+        host.state["running"] = True
+        with mock.patch.object(host, "send", side_effect=sent.append), mock.patch.object(host, "parse_request", side_effect=KeyError("boom")):
+            host.run({"path": os.environ["PATH"], "roots": []}, {"id": "r1"})
+        self.assertEqual([message["type"] for message in sent], ["error"])
+        self.assertEqual(sent[0]["id"], "r1")
+        self.assertIn("unexpected error", sent[0]["message"])
+        self.assertFalse(host.state["running"])
+
+
 class UpdateTest(unittest.TestCase):
     def setUp(self):
         self.root = support.temporary_directory(self)

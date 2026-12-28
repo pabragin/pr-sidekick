@@ -126,6 +126,20 @@ class PullRequestRefsTest(unittest.TestCase):
         self.assertEqual(checkout.locate_file(self.environment, self.clone, 0, "module.py"), "src/deep/module.py")
         self.assertIsNone(checkout.locate_file(self.environment, self.clone, 3, "missing.py"))
 
+    def test_an_exact_path_wins_and_dot_folders_are_found(self):
+        repository = support.make_repository(support.temporary_directory(self), "paths")
+        files = {"README.md": "root\n", "docs/README.md": "docs\n", ".github/workflows/tests.yml": "x\n", "src/a.py": "a\n"}
+        support.commit(repository, files, "files")
+        expected = {
+            "docs/README.md": "docs/README.md",
+            ".github/workflows/tests.yml": ".github/workflows/tests.yml",
+            "./src/a.py": "src/a.py",
+            "a.py": "src/a.py",
+            "other/docs/README.md": "docs/README.md",
+        }
+        for cited, found in expected.items():
+            self.assertEqual(checkout.locate_file(self.environment, repository, 0, cited), found, cited)
+
     def test_selection_reads_the_lines_from_git(self):
         selection = {"anchor": checkout.file_anchor("src/deep/module.py"), "side": checkout.NEW_SIDE, "start": 2, "end": 3}
         described = checkout.describe_selection(self.environment, self.clone, self.head, self.base, ["src/deep/module.py"], selection)

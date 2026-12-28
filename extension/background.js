@@ -1,6 +1,8 @@
 importScripts('shared.js')
 
 const INSTALL_HINT = `Run this in a terminal and try again:\n${SETUP_COMMAND}`
+const STOPPED_HINT = 'The local host stopped in the middle of the request. Try again; if it repeats, use Update the local host in the agent menu.'
+const NOT_INSTALLED_PATTERN = /not found|forbidden/i
 const UPDATE_FAILED_HINT = `The local host did not answer. Run this in a terminal instead:\n${SETUP_COMMAND}`
 const MAX_PARALLEL_RUNS = 3
 const BADGE_DONE = '✓'
@@ -287,7 +289,7 @@ function handleHostMessage(current, message) {
 function handleHostDisconnect(current) {
   const reason = chrome.runtime.lastError ? chrome.runtime.lastError.message : 'The local host stopped'
   current.port = null
-  finish(current, { kind: 'error', text: `${reason}\n${INSTALL_HINT}` })
+  finish(current, { kind: 'error', text: `${reason}\n${NOT_INSTALLED_PATTERN.test(reason) ? INSTALL_HINT : STOPPED_HINT}` })
 }
 
 function describeRequest(pullRequest, request) {

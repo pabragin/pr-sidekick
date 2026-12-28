@@ -36,3 +36,15 @@ test('durations', () => {
   assert.equal(evaluate('formatDuration(4200)'), '4s')
   assert.equal(evaluate('formatDuration(125000)'), '2m 05s')
 })
+
+test('media links: attachments and local files, not repository paths or other sites', () => {
+  const found = text => JSON.parse(evaluate(`JSON.stringify(${JSON.stringify(text)}.match(MEDIA_PATTERN))`))
+  assert.deepEqual(found('Recording saved to ~/Desktop/run.mp4'), ['~/Desktop/run.mp4'])
+  assert.deepEqual(found('See /tmp/shots/after.png and /tmp/shots/before.png.'), ['/tmp/shots/after.png', '/tmp/shots/before.png'])
+  assert.deepEqual(found('https://github.com/user-attachments/assets/0f8fad5b-d9cb-469f-a165-70867728950e'), [
+    'https://github.com/user-attachments/assets/0f8fad5b-d9cb-469f-a165-70867728950e',
+  ])
+  for (const text of ['The PR replaces docs/hero.png and docs/demo.gif.', 'See https://example.com/shots/a.png', 'icons/icon128.png is larger', './docs/a.png', 'archive /tmp/a.png.bak']) {
+    assert.equal(found(text), null, text)
+  }
+})

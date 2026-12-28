@@ -15,8 +15,6 @@ const commitPin = commit =>
   `The review was made on commit ${commit}. Post with that commit as \`commit_id\`, so the comments stay on the code that was reviewed. If GitHub rejects that commit, stop and tell me instead of posting on another commit.`
 const PINNED_ACTIONS = ['Post findings', 'Request changes']
 const QUEUE_TTL_MS = 5 * 60 * 1000
-const MEDIA_PATTERN =
-  /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}|https:\/\/(?:private-)?user-images\.githubusercontent\.com\/[\w./%-]+|(?:~|\/)[^\s`'"<>()|]*\.(?:mp4|webm|mov|png|jpe?g|gif|webp)(?![\w.])/gi
 const MEDIA_BLOCKS = 'p, li, td, th, h1, h2, h3, h4, h5, h6'
 const loadedMedia = new Map()
 const REVIEW_ACTIONS = [

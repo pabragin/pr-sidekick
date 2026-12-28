@@ -74,6 +74,7 @@ MEDIA_CHUNK_BYTES = 512 * 1024
 MAX_DISMISSED = 30
 MAX_DISMISSED_CHARS = 500
 NO_THREADS_TEXT = "There are no unresolved review threads on this pull request."
+UNEXPECTED_ERROR_TEXT = "The local host hit an unexpected error"
 THREADS_UNREADABLE_TEXT = "The review threads could not be read: the GitHub CLI is missing or not signed in."
 PULL_REQUEST = "pr"
 GITHUB_TOKEN_VARIABLES = frozenset({"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"})
@@ -479,6 +480,13 @@ def page_prompt(environment, request_id, request, resumed):
     return prompts.page_prompt(context, history, page, described, request["text"], access, resumed), request["path"], None
 
 
+def tidy_worktrees(config, environment, keep):
+    try:
+        prune_worktrees(environment, lambda name: next(iter(candidates_for(config, name)), None), keep)
+    except OSError:
+        pass
+
+
 def finished_with(request_id, text):
     send({"type": "text", "id": request_id, "text": text, "append": False})
     return {"type": "done", "duration_ms": 0}
@@ -584,9 +592,12 @@ def run(config, message):
         outcome = {"type": "done", "cancelled": True}
     except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
         outcome = {"type": "error", "message": str(error)}
+    except Exception as error:
+        outcome = {"type": "error", "message": f"{UNEXPECTED_ERROR_TEXT}: {error!r}"}
     finally:
         if worktree:
             discard_changes(environment, worktree)
+        tidy_worktrees(config, environment, worktree)
         state["process"] = None
         state["running"] = False
         if outcome:
@@ -629,6 +640,8 @@ def clone(config, message):
         outcome = {"type": "done", "cancelled": True}
     except (ValueError, OSError) as error:
         outcome = {"type": "error", "message": str(error)}
+    except Exception as error:
+        outcome = {"type": "error", "message": f"{UNEXPECTED_ERROR_TEXT}: {error!r}"}
     finally:
         if created:
             shutil.rmtree(destination, ignore_errors=True)

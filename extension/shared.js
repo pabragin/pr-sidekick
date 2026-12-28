@@ -64,6 +64,9 @@ function dismissedStorageKey(repo) {
   return `dismissed:${repo.toLowerCase()}`
 }
 
+const MEDIA_PATTERN =
+  /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}|https:\/\/(?:private-)?user-images\.githubusercontent\.com\/[\w./%-]+|(?<![\w./:~-])(?:~|\/)[^\s`'"<>()|]*\.(?:mp4|webm|mov|png|jpe?g|gif|webp)(?!\w|\.\w)/gi
+
 function folderStorageKey(repo) {
   return `folder:${repo}`
 }
