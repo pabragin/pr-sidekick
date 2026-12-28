@@ -54,7 +54,7 @@ REVIEW_WORKTREE = "pr"
 FIX_WORKTREE = "fix"
 ISSUE_WORKTREE = "issue"
 SAFE_GIT_OPTIONS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
-REMOTE_PATTERN = re.compile(r"github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$")
+REMOTE_PATTERN = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?github\.com(?::\d+)?[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$", re.IGNORECASE)
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
 BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9._/-]{1,250}$")
 ANCHOR_PATTERN = re.compile(r"^[0-9a-f]{64}$")

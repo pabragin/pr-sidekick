@@ -98,6 +98,22 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(index["me/one"], [fork])
         self.assertEqual(index["octo/two"], [linked])
 
+    def test_only_a_remote_hosted_on_github_matches(self):
+        clone = support.make_repository(
+            self.root,
+            "spellings",
+            {
+                "ssh": "ssh://git@github.com:22/one/ssh.git",
+                "port": "https://GitHub.com:443/one/port",
+                "slash": "https://github.com/one/slash/",
+                "path": "https://example.com/github.com/two/path.git",
+                "suffix": "https://github.com.example.com/two/suffix.git",
+                "prefix": "https://mygithub.com/two/prefix.git",
+                "scp": "git@example.com:github.com/two/scp.git",
+            },
+        )
+        self.assertEqual(checkout.remotes(self.environment, clone), {"one/ssh": "ssh", "one/port": "port", "one/slash": "slash"})
+
     def test_link_clone_checks_the_remote_and_remembers_the_folder(self):
         clone = support.make_repository(self.root, "app", {"fork": "https://github.com/me/app.git"})
         config_path = os.path.join(self.root, "config.json")
