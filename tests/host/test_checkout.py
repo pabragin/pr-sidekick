@@ -110,6 +110,10 @@ class RepositoryTest(unittest.TestCase):
                 "suffix": "https://github.com.example.com/two/suffix.git",
                 "prefix": "https://mygithub.com/two/prefix.git",
                 "scp": "git@example.com:github.com/two/scp.git",
+                "userinfo": "https://github.com@example.com/two/userinfo.git",
+                "fragment": "https://example.com#@github.com/two/fragment.git",
+                "query": "https://example.com?@github.com/two/query.git",
+                "dot": "https://github.com./two/dot.git",
             },
         )
         self.assertEqual(checkout.remotes(self.environment, clone), {"one/ssh": "ssh", "one/port": "port", "one/slash": "slash"})
