@@ -156,7 +156,7 @@ The panel also works outside pull requests, in the same local clone:
 ## New commits and CI
 
 - **New commits:** the panel remembers the head commit of the last review and asks GitHub for the current one when the panel or the tab is shown (at most once a minute). When they differ it shows a notice with **Review the new commits**, which reviews only `git diff <reviewed head> <new head>` and says which earlier findings are fixed. After a force push that removed the reviewed commit it reviews the PR in full.
-- **Check CI:** reads the failing checks with `gh pr checks`, the tail of each failed log with `gh run view --log-failed` (at most 6 checks, secrets masked) and how often the same workflow failed in its last 20 runs on the base branch. The agent answers for each check: caused by this PR, flaky or unclear. With no failing checks the panel says so without starting the agent.
+- **Check CI:** reads the failing checks with `gh pr checks`, the tail of each failed log with `gh run view --log-failed` (at most 6 checks, secrets masked) and how often the same workflow failed in its last 20 runs on the base branch. The agent answers for each check: caused by this PR, flaky or unclear. With no failing checks the panel says so without starting the agent. After an answer about failing checks the panel offers **Fix the failing checks** where you can push to the branch (it fixes the ones the PR caused, as **Fix all findings** does) and **Post the CI findings** on someone else's PR (one general comment).
 - **Which files matter?:** a starter question that ranks the changed files by how much they matter for the review.
 
 ## Selections and file links

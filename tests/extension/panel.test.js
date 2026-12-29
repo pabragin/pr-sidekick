@@ -371,6 +371,22 @@ test('notifications stay off when the browser permission is refused', async t =>
   assert.deepEqual(panel.data.local.options, { notify: false })
 })
 
+test('after failing checks the author can fix them and a reviewer can post them', async t => {
+  const answered = { hasReview: false, unlocked: ['ci'] }
+  const mine = await loadPanel(t, withChat(reviewed({ ...answered, own: true, fixable: true })))
+  assert.equal(actionButton(mine, 'Fix the failing checks').hidden, false)
+  assert.equal(actionButton(mine, 'Post the CI findings').hidden, true)
+  await mine.click(actionButton(mine, 'Fix the failing checks'))
+  const [{ request }] = mine.sent('start')
+  assert.deepEqual([request.mode, request.action], ['fix', true])
+  assert.match(request.text, /this pull request caused/)
+  const theirs = await loadPanel(t, withChat(reviewed(answered)))
+  assert.equal(actionButton(theirs, 'Fix the failing checks').hidden, true)
+  assert.equal(actionButton(theirs, 'Post the CI findings').hidden, false)
+  const plain = await loadPanel(t, withChat(reviewed()))
+  assert.equal(actionButton(plain, 'Post the CI findings').hidden, true)
+})
+
 test('the notice about the limit leaves the actions of a finished review in place', async t => {
   const chat = reviewed()
   chat.entries.push({ kind: 'notice', limit: true, text: '10 requests are already in progress on other pages.' })

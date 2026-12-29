@@ -282,6 +282,7 @@ function handleHostMessage(current, message) {
   else if (message.type === 'stage') append(key, { kind: 'stage', text: message.text })
   else if (message.type === 'text') appendText(current, message)
   else if (message.type === 'change') recordChange(current, message)
+  else if (message.type === 'checks') updateChat(key, chat => (chat.unlocked = [...new Set([...(chat.unlocked || []), 'ci'])]))
   else if (message.type === 'access') updateChat(key, chat => (chat.access = message.access))
   else if (message.type === 'session') {
     updateChat(key, chat => {
@@ -357,6 +358,7 @@ async function startRun(pullRequest, request) {
     chat.entries = withoutLimitNotices(chat.entries)
     chat.entries.push({ kind: 'user', text: describeRequest(pullRequest, request) })
     if (REVIEWING_MODES.includes(current.mode)) chat.hasReview = true
+    if (current.mode === 'ci') chat.unlocked = (chat.unlocked || []).filter(unlocked => unlocked !== 'ci')
     if (request.unlocks) chat.unlocked = [...new Set([...(chat.unlocked || []), request.unlocks])]
     if (request.finding) chat.posted = [...(chat.posted || []), request.finding]
     chat.running = true

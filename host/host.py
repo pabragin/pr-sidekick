@@ -592,6 +592,8 @@ def run(config, message):
             if collected == []:
                 outcome = finished_with(request_id, "No checks are failing on this pull request.")
                 return
+            if collected:
+                send({"type": "checks", "id": request_id, "failing": len(collected)})
             prompt = prompts.ci_prompt(context, history, collected)
         if state["cancelled"]:
             raise InterruptedError

@@ -135,6 +135,17 @@ test('the notice about the limit goes away when another page finishes', async ()
   assert.equal(background.ports.length, 2)
 })
 
+test('failing checks unlock the CI actions until the next check', async () => {
+  const background = loadBackground({ engines: ENGINES })
+  const failing = await startReview(background, PULL_REQUEST, { mode: 'ci' })
+  await background.emit(failing, { type: 'checks', failing: 2 })
+  await background.emit(failing, { type: 'done', duration_ms: 1 })
+  assert.deepEqual(background.chat(KEY).unlocked, ['ci'])
+  const passing = await startReview(background, PULL_REQUEST, { mode: 'ci' })
+  await background.emit(passing, { type: 'done', duration_ms: 0 })
+  assert.deepEqual(background.chat(KEY).unlocked, [])
+})
+
 test('a second start on the same page is ignored while the first runs', async () => {
   const background = loadBackground({ engines: ENGINES })
   await startReview(background)

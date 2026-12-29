@@ -115,8 +115,13 @@ const EMPTY_TEXTS = {
 }
 const FINDING_MODES = ['review', 'update']
 const COPIED_MS = 1500
-const OWN_PR_HIDDEN_ACTIONS = ['Approve', 'Request changes']
 const FIX_ALL_LABEL = 'Fix all findings'
+const CI_FIX_LABEL = 'Fix the failing checks'
+const CI_FIX_TEXT = 'The failing checks you explained above that this pull request caused. Leave the flaky and the unclear ones alone.'
+const CI_POST_LABEL = 'Post the CI findings'
+const CI_POST_PROMPT = `Post one general comment on this pull request on GitHub that says which checks fail because of this pull request and why, from your explanation above: the cause with \`path:line\` where you cited code, and the short fix when there is one. Leave out the checks you judged flaky or unclear. Post nothing else. ${REVIEW_WORDING} Then give me the link.`
+const OWN_PR_HIDDEN_ACTIONS = ['Approve', 'Request changes', CI_POST_LABEL]
+const FIXING_ACTIONS = [FIX_ALL_LABEL, CI_FIX_LABEL]
 const THREADS_LABEL = 'Address review comments'
 const THREADS_REPLY_LABEL = 'Reply in the threads'
 const DESCRIPTION_LABEL = 'Write the description'
@@ -1042,7 +1047,7 @@ function addAction(container, label, variant, request, posts, kind, needs) {
   if (needs) button.dataset.needs = needs
   if (posts) button.dataset.posts = 'true'
   if (OWN_PR_HIDDEN_ACTIONS.includes(label)) button.dataset.reviewer = 'true'
-  if (label === FIX_ALL_LABEL) button.dataset.fixAll = 'true'
+  if (FIXING_ACTIONS.includes(label)) button.dataset.fixAll = 'true'
   if (AUTHOR_ACTIONS.includes(label)) button.dataset.author = 'true'
   button.addEventListener('click', () => start(request))
   container.append(button)
@@ -1082,6 +1087,8 @@ for (const action of REVIEW_ACTIONS) {
 addAction(elements.actions, FIX_ALL_LABEL, 'btn-primary', { mode: 'fix', text: '', label: FIX_ALL_LABEL, action: true }, true, PULL_REQUEST, 'review')
 addAction(elements.actions, THREADS_REPLY_LABEL, 'btn-primary', { mode: 'ask', text: THREADS_REPLY_PROMPT, label: THREADS_REPLY_LABEL, action: true }, true, PULL_REQUEST, 'threads')
 addAction(elements.actions, DESCRIPTION_UPDATE_LABEL, 'btn-primary', { mode: 'ask', text: DESCRIPTION_UPDATE_PROMPT, label: DESCRIPTION_UPDATE_LABEL, action: true }, true, PULL_REQUEST, 'description')
+addAction(elements.actions, CI_FIX_LABEL, 'btn-primary', { mode: 'fix', text: CI_FIX_TEXT, label: CI_FIX_LABEL, action: true }, true, PULL_REQUEST, 'ci')
+addAction(elements.actions, CI_POST_LABEL, 'btn-primary', { mode: 'ask', text: CI_POST_PROMPT, label: CI_POST_LABEL, action: true }, true, PULL_REQUEST, 'ci')
 addAction(elements.actions, THREADS_LABEL, '', { mode: 'threads', label: THREADS_LABEL, action: true, unlocks: 'threads' }, false, PULL_REQUEST)
 addAction(elements.actions, CI_LABEL, '', { mode: 'ci' }, false, PULL_REQUEST)
 addAction(elements.actions, ISSUE_FIX_LABEL, 'btn-primary', { mode: 'fix', text: '', label: ISSUE_FIX_LABEL, action: true }, true, ISSUE)
