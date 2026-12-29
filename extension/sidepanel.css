@@ -688,6 +688,15 @@ textarea::placeholder {
   overflow: hidden;
 }
 
+#agent-menu .menu-popover {
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+#agent-menu .menu-popover > * {
+  flex-shrink: 0;
+}
+
 .menu-head,
 .menu-title {
   color: var(--fg-muted);
