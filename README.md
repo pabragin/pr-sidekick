@@ -98,7 +98,7 @@ The install prompt above asks your agent to check this and to propose the missin
 | Part | File | Role |
 |---|---|---|
 | Page button | `extension/content.js` | Shows **Review with Sidekick** on `github.com/<org>/<repo>/pull/<n>` pages and reports the text selected on the page |
-| Background | `extension/background.js` | Owns the runs (one per PR, up to 3 at once): talks to the host, stores each PR's chat, forgets it when the PR page is left |
+| Background | `extension/background.js` | Owns the runs (one per PR, up to 10 at once by default): talks to the host, stores each PR's chat, forgets it when the PR page is left |
 | Side panel | `extension/sidepanel.js`, `extension/picker.js` | Shows the chat of the PR in the active tab, the agent and model menus and the composer |
 | Native host | `host/host.py` | Runs one request: finds the clone, fetches the PR, builds the prompt, runs the selected agent |
 | Git | `host/checkout.py` | Clone lookup, PR refs, changed files, selected lines, isolated worktrees |
@@ -150,7 +150,7 @@ The panel also works outside pull requests, in the same local clone:
 
 ## Several pull requests at once
 
-- **One run per PR:** each PR has its own run and its own host process. Up to 3 PRs run at the same time; a fourth start shows a notice.
+- **One run per PR:** each PR has its own run and its own host process. Up to 10 PRs run at the same time; one more start shows a notice. **Requests at once** in the agent menu changes the limit (1 to 20).
 - **Same repository:** PRs of one repository share the clone. Each PR has its own refs, and in the isolated mode its own worktree.
 
 ## New commits and CI
@@ -284,7 +284,7 @@ On someone else's pull request a finding has **Copy fix prompt** instead: a read
 ## Limits
 
 - macOS and Linux, Chromium browsers only. Linux and Cursor are not covered by tests on a real machine.
-- One request at a time per PR, 3 PRs at once.
+- One request at a time per PR, 10 PRs at once unless **Requests at once** in the agent menu says otherwise.
 - An isolated worktree has no untracked files of your clone (dependencies, local configuration) and no project memory.
 - The panel session does not see conversations from a terminal session.
 - Without the isolated worktree the agent reads untouched code from the working tree as it is, which may be on another branch.

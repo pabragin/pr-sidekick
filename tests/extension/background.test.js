@@ -105,13 +105,34 @@ test('an issue page runs in the clone even with the worktree option', async () =
   assert.deepEqual([run.kind, run.pr, run.access, run.worktree], ['issue', 9, 'read', false])
 })
 
-test('three pages can run at once and a fourth is told to wait', async () => {
+test('ten pages can run at once by default', async () => {
   const background = loadBackground({ engines: ENGINES })
+  for (let number = 1; number <= 11; number += 1) {
+    await background.send({ type: 'start', url: `https://github.com/octo/repo/pull/${number}`, tabId: number, request: { mode: 'review' } })
+  }
+  assert.equal(background.ports.length, 10)
+  assert.match(background.chat('octo/repo#11').entries[0].text, /^10 requests are already in progress/)
+})
+
+test('the limit of pages running at once follows the option', async () => {
+  const background = loadBackground({ engines: ENGINES, options: { parallel: 3 } })
   for (const number of [1, 2, 3, 4]) {
     await background.send({ type: 'start', url: `https://github.com/octo/repo/pull/${number}`, tabId: number, request: { mode: 'review' } })
   }
   assert.equal(background.ports.length, 3)
   assert.match(background.chat('octo/repo#4').entries[0].text, /already in progress/)
+})
+
+test('the notice about the limit goes away when another page finishes', async () => {
+  const background = loadBackground({ engines: ENGINES, options: { parallel: 1 } })
+  const review = await startReview(background)
+  const other = 'https://github.com/octo/repo/pull/2'
+  for (const attempt of [1, 2]) await background.send({ type: 'start', url: other, tabId: 2, request: { mode: 'review' } })
+  assert.equal(background.chat('octo/repo#2').entries.length, 1)
+  await background.emit(review, { type: 'done', duration_ms: 1 })
+  assert.deepEqual(background.chat('octo/repo#2').entries, [])
+  await background.send({ type: 'start', url: other, tabId: 2, request: { mode: 'review' } })
+  assert.equal(background.ports.length, 2)
 })
 
 test('a second start on the same page is ignored while the first runs', async () => {

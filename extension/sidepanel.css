@@ -812,6 +812,11 @@ textarea::placeholder {
   margin: 3px 0 0;
 }
 
+.menu-option select {
+  flex-shrink: 0;
+  font: inherit;
+}
+
 .menu-foot {
   display: flex;
   align-items: center;

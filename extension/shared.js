@@ -18,6 +18,8 @@ const INVESTIGATE_LABEL = 'Investigate this issue'
 const INVESTIGATE_PROMPT =
   'Investigate this issue in the code. Say whether it is a real problem, where it comes from (cite `path:line`), what a fix would change, and what is still unclear. Do not change anything yet.'
 const DEFAULT_SELECTION = { engine: 'claude', model: 'default' }
+const DEFAULT_PARALLEL_RUNS = 10
+const PARALLEL_RUN_CHOICES = [1, 2, 3, 5, 10, 20]
 const READ_ACCESS = 'read'
 const FULL_ACCESS = 'full'
 const MS_PER_SECOND = 1000

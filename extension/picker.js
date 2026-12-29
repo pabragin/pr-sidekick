@@ -112,6 +112,14 @@ function agentMenuContent() {
   const notifyText = element('span', 'menu-label')
   notifyText.append(element('span', '', 'Notify when done'), element('span', 'menu-sub', 'A system notification when a run ends while the panel shows another page.'))
   notifyOption.append(notifyBox, notifyText)
+  const parallelOption = element('label', 'menu-option')
+  const parallelSelect = element('select')
+  for (const count of PARALLEL_RUN_CHOICES) parallelSelect.append(new Option(count, count))
+  parallelSelect.value = view.options.parallel || DEFAULT_PARALLEL_RUNS
+  parallelSelect.addEventListener('change', () => setOption('parallel', Number(parallelSelect.value)))
+  const parallelText = element('span', 'menu-label')
+  parallelText.append(element('span', '', 'Requests at once'), element('span', 'menu-sub', 'How many pages can have a request in progress at the same time.'))
+  parallelOption.append(parallelSelect, parallelText)
   const foot = element('div', 'menu-foot')
   const recheck = element('button', 'link', 'Re-check')
   recheck.type = 'button'
@@ -121,7 +129,7 @@ function agentMenuContent() {
     recheckEngines()
   })
   foot.append(element('span', '', 'Agents installed on this computer'), recheck)
-  const sections = [head, list, option, notifyOption, foot]
+  const sections = [head, list, option, notifyOption, parallelOption, foot]
   if (view.pr && view.dismissed.length) {
     const kept = element('div', 'menu-foot')
     const forget = element('button', 'link', 'Forget them')

@@ -371,6 +371,25 @@ test('notifications stay off when the browser permission is refused', async t =>
   assert.deepEqual(panel.data.local.options, { notify: false })
 })
 
+test('the notice about the limit leaves the actions of a finished review in place', async t => {
+  const chat = reviewed()
+  chat.entries.push({ kind: 'notice', limit: true, text: '10 requests are already in progress on other pages.' })
+  const panel = await loadPanel(t, withChat(chat))
+  assert.equal(panel.document.getElementById('actions').hidden, false)
+})
+
+test('the agent menu offers ten requests at once and saves another choice', async t => {
+  const panel = await loadPanel(t, withChat(reviewed()))
+  const menu = panel.document.getElementById('agent-menu')
+  await panel.click(menu.querySelector('.picker-button'))
+  const parallel = menu.querySelector('.menu-option select')
+  assert.equal(parallel.value, '10')
+  parallel.value = '3'
+  parallel.dispatchEvent(new panel.window.Event('change'))
+  await panel.settle()
+  assert.equal(panel.data.local.options.parallel, 3)
+})
+
 test('the model menu picks a listed model or a custom id and remembers it per agent', async t => {
   const panel = await loadPanel(t, withChat(reviewed()))
   const menu = panel.document.getElementById('model-menu')

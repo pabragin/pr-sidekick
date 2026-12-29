@@ -4,7 +4,6 @@ const INSTALL_HINT = `Run this in a terminal and try again:\n${SETUP_COMMAND}`
 const STOPPED_HINT = 'The local host stopped in the middle of the request. Try again; if it repeats, use Update the local host in the agent menu.'
 const NOT_INSTALLED_PATTERN = /not found|forbidden/i
 const UPDATE_FAILED_HINT = `The local host did not answer. Run this in a terminal instead:\n${SETUP_COMMAND}`
-const MAX_PARALLEL_RUNS = 3
 const BADGE_DONE = '✓'
 const BADGE_COLOR = '#1f6feb'
 const SEEN_GRACE_MS = 1500
@@ -48,6 +47,21 @@ function updateChat(key, change) {
 
 function append(key, entry) {
   return updateChat(key, chat => chat.entries.push(entry))
+}
+
+function withoutLimitNotices(entries) {
+  return entries.filter(entry => !entry.limit)
+}
+
+function clearLimitNotices() {
+  return enqueue(async () => {
+    const stored = await chrome.storage.session.get(null)
+    for (const [key, chat] of Object.entries(stored)) {
+      if (!key.startsWith('chat:') || !chat.entries.some(entry => entry.limit)) continue
+      chat.entries = withoutLimitNotices(chat.entries)
+      await chrome.storage.session.set({ [key]: chat })
+    }
+  })
 }
 
 function isActive(current) {
@@ -133,7 +147,10 @@ restoreUnseen()
 chrome.permissions.onAdded.addListener(watchNotifications)
 
 function release(current) {
-  if (isActive(current)) runs.delete(current.pr.key)
+  if (isActive(current)) {
+    runs.delete(current.pr.key)
+    clearLimitNotices()
+  }
   syncBadge()
   if (!current.port) return
   const closing = current.port
@@ -303,8 +320,13 @@ function describeRequest(pullRequest, request) {
 async function startRun(pullRequest, request) {
   const { key } = pullRequest
   if (runs.has(key)) return
-  if (runs.size >= MAX_PARALLEL_RUNS) {
-    append(key, { kind: 'notice', text: `${MAX_PARALLEL_RUNS} requests are already in progress on other pages. Stop one or wait for it to finish.` })
+  const { options: { parallel = DEFAULT_PARALLEL_RUNS } = {} } = await chrome.storage.local.get('options')
+  if (runs.has(key)) return
+  if (runs.size >= parallel) {
+    const text = `${runs.size} requests are already in progress on other pages. Stop one, wait for it to finish, or raise the limit in the agent menu.`
+    updateChat(key, chat => {
+      chat.entries = [...withoutLimitNotices(chat.entries), { kind: 'notice', limit: true, text }]
+    })
     return
   }
   const current = {
@@ -332,6 +354,7 @@ async function startRun(pullRequest, request) {
   current.place = EDITING_MODES.includes(current.mode) ? 'fix' : current.worktree ? 'worktree' : 'clone'
   await updateChat(key, chat => {
     if (current.mode === 'review') Object.assign(chat, newChat(), { folder: chat.folder })
+    chat.entries = withoutLimitNotices(chat.entries)
     chat.entries.push({ kind: 'user', text: describeRequest(pullRequest, request) })
     if (REVIEWING_MODES.includes(current.mode)) chat.hasReview = true
     if (request.unlocks) chat.unlocked = [...new Set([...(chat.unlocked || []), request.unlocks])]

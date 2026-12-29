@@ -862,7 +862,7 @@ function syncControls() {
   elements.send.classList.toggle('stop', running)
   elements.send.setAttribute('aria-label', running ? 'Stop' : 'Send')
   setPickerDisabled(running)
-  const lastEntry = view.chat && view.chat.entries[view.chat.entries.length - 1]
+  const lastEntry = view.chat && view.chat.entries.findLast(entry => !entry.limit)
   const answered = Boolean(lastEntry && lastEntry.completed)
   const hasReview = Boolean(view.chat && view.chat.hasReview)
   const unlocked = (view.chat && view.chat.unlocked) || []
