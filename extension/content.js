@@ -195,6 +195,7 @@ syncButton()
 syncTimer = setInterval(syncButton, LOCATION_CHECK_INTERVAL_MS)
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.type === 'run-state') markTitle(message.state)
+  if (message.type === 'page-login') respond((document.querySelector('meta[name="user-login"]') || {}).content || '')
   if (message.type !== 'reveal') return false
   revealLine(message).then(respond)
   return true

@@ -213,7 +213,7 @@ Anything else is asked in the composer in plain words.
 
 ## Fixing your own pull request
 
-The host compares the author of the pull request with your `gh` login. On your own pull request, when its branch is in the same repository (not a fork):
+The host compares the author of the pull request with your `gh` login. Everything the panel posts or pushes goes out as that `gh` account: when the GitHub page is signed in as another account, the panel says so on the pull request. On your own pull request, when its branch is in the same repository (not a fork):
 
 - **Buttons:** every finding gets **Fix**, and the row under the review gets **Fix all findings**. **Approve** and **Request changes** are hidden, because GitHub does not accept them on your own pull request.
 - **What Fix does:** the agent makes the smallest change that fixes the finding, adds or updates a test when the code has tests, commits in the style of the repository and pushes to the branch of the pull request. It reports the changed `path:line` and the commit.

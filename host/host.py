@@ -220,11 +220,13 @@ def handle_ownership(config, message):
     except (TypeError, ValueError):
         pr = 0
     change = {}
+    viewer = ""
     if is_valid_repo(repo) and pr > 0:
         environment = environment_for(config)
         details = pull_request_details(environment, repo, pr, fields="author,headRefName,isCrossRepository")
         change = describe_change(environment, details, None, None, [])
-    send({"type": "ownership", "id": message.get("id"), "own": bool(change.get("own")), "fixable": bool(change.get("fixable"))})
+        viewer = viewer_login(environment)
+    send({"type": "ownership", "id": message.get("id"), "own": bool(change.get("own")), "fixable": bool(change.get("fixable")), "viewer": viewer})
 
 
 def handle_media(config, message):

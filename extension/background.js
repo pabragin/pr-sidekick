@@ -506,7 +506,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   }
   if (message.type === 'ownership') {
     const request = { type: 'ownership', repo: message.repo, pr: message.pr }
-    askHost(request, ['ownership'], answer => respond({ own: answer.own, fixable: answer.fixable }), () => respond({}))
+    askHost(request, ['ownership'], answer => respond({ own: answer.own, fixable: answer.fixable, viewer: answer.viewer }), () => respond({}))
     return true
   }
   if (message.type === 'seen') markSeen(message.key)

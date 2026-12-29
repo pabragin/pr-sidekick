@@ -157,6 +157,7 @@ const elements = {
   workingLabel: document.getElementById('working-label'),
   workingTimer: document.getElementById('working-timer'),
   stale: document.getElementById('stale'),
+  account: document.getElementById('account'),
   staleText: document.getElementById('stale-text'),
   staleReview: document.getElementById('stale-review'),
   chips: document.getElementById('chips'),
@@ -514,10 +515,21 @@ function loadOwnership() {
   if (pageKind() !== PULL_REQUEST || view.owners[view.pr.key]) return
   const { key, repo, number } = view.pr
   view.owners[key] = {}
-  chrome.runtime.sendMessage({ type: 'ownership', repo, pr: number }, answer => {
+  const { tabId } = view
+  chrome.runtime.sendMessage({ type: 'ownership', repo, pr: number }, async answer => {
     view.owners[key] = answer || {}
     syncControls()
+    if (!view.owners[key].viewer) return
+    view.owners[key].page = await chrome.tabs.sendMessage(tabId, { type: 'page-login' }).catch(() => '')
+    syncControls()
   })
+}
+
+function renderAccount() {
+  const { viewer, page } = (view.pr && view.owners[view.pr.key]) || {}
+  const differs = Boolean(viewer && page) && viewer.toLowerCase() !== page.toLowerCase()
+  elements.account.hidden = !differs
+  if (differs) elements.account.textContent = `This page is signed in as ${page}, the GitHub CLI as ${viewer}. Reviews, comments and pushes from here go out as ${viewer}.`
 }
 
 function renderQueue() {
@@ -860,6 +872,7 @@ function syncControls() {
   const running = isRunning()
   const enabled = Boolean(view.pr)
   const engine = currentEngine()
+  renderAccount()
   elements.input.disabled = !enabled
   if (!view.pr) elements.input.placeholder = 'Open a repository, issue or pull request on GitHub'
   else elements.input.placeholder = hasEntries() ? 'Reply…' : EMPTY_TEXTS[pageKind()].placeholder

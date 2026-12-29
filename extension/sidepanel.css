@@ -496,7 +496,8 @@ details.steps.done .steps-status {
   margin-top: 4px;
 }
 
-#stale {
+#stale,
+#account {
   border-color: var(--attention-border);
   background: var(--attention-subtle);
   white-space: normal;

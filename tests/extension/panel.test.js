@@ -387,6 +387,21 @@ test('after failing checks the author can fix them and a reviewer can post them'
   assert.equal(actionButton(plain, 'Post the CI findings').hidden, true)
 })
 
+test('a page signed in as another account than the GitHub CLI gets a warning', async t => {
+  const local = { engines: ENGINES, host: { state: 'ready', version: 3 } }
+  const answers = login => ({ ownership: () => ({ own: false, fixable: false, viewer: 'Octo' }), tabMessage: message => (message.type === 'page-login' ? login : undefined) })
+  const other = await loadPanel(t, { tab: TAB, local, answers: answers('work-octo') })
+  await other.settle()
+  assert.equal(other.document.getElementById('account').hidden, false)
+  assert.match(other.document.getElementById('account').textContent, /signed in as work-octo, the GitHub CLI as Octo/)
+  const same = await loadPanel(t, { tab: TAB, local, answers: answers('octo') })
+  await same.settle()
+  assert.equal(same.document.getElementById('account').hidden, true)
+  const unknown = await loadPanel(t, { tab: TAB, local, answers: answers(undefined) })
+  await unknown.settle()
+  assert.equal(unknown.document.getElementById('account').hidden, true)
+})
+
 test('the notice about the limit leaves the actions of a finished review in place', async t => {
   const chat = reviewed()
   chat.entries.push({ kind: 'notice', limit: true, text: '10 requests are already in progress on other pages.' })
